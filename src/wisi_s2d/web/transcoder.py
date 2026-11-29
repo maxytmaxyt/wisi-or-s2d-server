@@ -362,9 +362,14 @@ async def smart_stream_generator(
     initial_chunks: list[bytes] = []
     probe_buf = bytearray()
     detected = None
-    deadline = time.monotonic() + 0.7
+    first_chunk_deadline = time.monotonic() + 3.0
+    probe_deadline: float | None = None
 
-    while time.monotonic() < deadline and len(probe_buf) < 393216:
+    while len(probe_buf) < 393216:
+        now = time.monotonic()
+        active_deadline = probe_deadline if probe_deadline is not None else first_chunk_deadline
+        if now >= active_deadline:
+            break
         if await is_disconnected_fn():
             return
         try:
@@ -373,6 +378,9 @@ async def smart_stream_generator(
             continue
         if not chunk:
             return
+        if probe_deadline is None:
+            # Sobald der erste TS-Chunk eintrifft (nach prepare_channel), max. 0.8s auf PAT/PMT warten
+            probe_deadline = time.monotonic() + 0.8
         initial_chunks.append(chunk)
         probe_buf.extend(chunk)
         detected = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
