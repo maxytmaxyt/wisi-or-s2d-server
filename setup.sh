@@ -4,7 +4,7 @@
 #            (Debian 12/13, Ubuntu, Raspberry Pi OS)
 #
 # Direktstart per Einzeiler:
-#   curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-s2d-client/main/setup.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-or-s2d-server/main/setup.sh | bash
 #
 # Richtet ein:
 #   1. Repo-Klon/Update (falls per curl | bash außerhalb des Repos gestartet)
@@ -17,8 +17,8 @@
 # ==============================================================================
 set -euo pipefail
 
-REPO_URL="https://github.com/maxytmaxyt/wisi-s2d-client.git"
-REPO_DIR="${HOME}/wisi-s2d-client"
+REPO_URL="https://github.com/maxytmaxyt/wisi-or-s2d-server.git"
+REPO_DIR="${HOME}/wisi-or-s2d-server"
 WIFI_SSID=""
 WIFI_PASS=""
 DONGLE_IF=""
@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
         --no-network) SKIP_NETWORK=1; shift ;;
         -y|--yes)     AUTO_YES=1; shift ;;
         -h|--help)
-            echo "Verwendung: curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-s2d-client/main/setup.sh | bash"
+            echo "Verwendung: curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-or-s2d-server/main/setup.sh | bash"
             echo "       oder: ./setup.sh [Optionen]"
             echo ""
             echo "Optionen (bei curl-Pipe mit 'bash -s -- <Optionen>'):"
@@ -48,7 +48,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --wifi-ssid NAME   WLAN-Name (optional, falls kein Heimnetz-LAN)"
             echo "  --wifi-pass PASS   WLAN-Passwort (optional)"
             echo "  --wifi-if IFACE    WLAN-Schnittstelle (optional)"
-            echo "  --repo-dir DIR     Zielordner für Klon (Standard: ~/wisi-s2d-client)"
+            echo "  --repo-dir DIR     Zielordner für Klon (Standard: ~/wisi-or-s2d-server)"
             echo "  --no-network       Netzwerkkonfiguration überspringen"
             echo "  -y, --yes          Alle Standardwerte ohne Rückfrage bestätigen"
             exit 0

@@ -17,7 +17,7 @@ Offener Python-Client und modernes Web-Dashboard für den **WISI OR S2D** DVB-S2
 Richtet Systempakete, `.venv`, **Dual-LAN** (Mainboard-LAN direkt zum Dongle per DHCP `10.42.0.1/24` + USB-LAN/WLAN fürs Heimnetz), Firewall-Freigabe (`8888/tcp`) und den 24/7-Hintergrunddienst (`wisi-server`) automatisch ein:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-s2d-client/main/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-or-s2d-server/main/setup.sh | bash
 ```
 
 *(Ohne Rückfragen mit Standardwerten: `... | bash -s -- -y`)*
