@@ -42,12 +42,17 @@ class DongleManager:
             "tuner_name": "DVB-S2",
         }
 
-        # Signal-Monitoring
+        # Signal-Monitoring & 24/7 Watchdog
         self.signal_strength: int = 0
         self.signal_quality: int = 0
         self.signal_locked: bool = False
         self._signal_stop = threading.Event()
         self._signal_thread: threading.Thread | None = None
+        self._keepalive_dead = threading.Event()
+        self.auto_reconnect: bool = False
+        self._manual_disconnect: bool = False
+        self._reconnect_thread: threading.Thread | None = None
+        self._reconnect_stop = threading.Event()
 
         # Subsysteme
         self.ch_mgr = ChannelManager(self)
@@ -217,8 +222,11 @@ class DongleManager:
         if ip:
             self.ip = ip.strip()
 
+        self._manual_disconnect = False
+        self._reconnect_stop.set()
+
         if self.tcp_sock is not None:
-            self.disconnect()
+            self._disconnect_preserve_mode()
 
         with self.lock:
             if self.tcp_sock is not None:
@@ -230,6 +238,7 @@ class DongleManager:
                 return False, f"TCP-Verbindung zu {self.ip}:8802 fehlgeschlagen"
 
             self.tcp_sock = sock
+            self._keepalive_dead.clear()
 
             try:
                 self.dongle_info = fetch_dongle_info(self.tcp_sock, self.lock)
@@ -239,7 +248,7 @@ class DongleManager:
             self.keepalive_stop.clear()
             self.keepalive_thread = threading.Thread(
                 target=_keepalive_worker,
-                args=(self.tcp_sock, self.lock, self.keepalive_stop),
+                args=(self.tcp_sock, self.lock, self.keepalive_stop, self._keepalive_dead),
                 daemon=True,
             )
             self.keepalive_thread.start()
@@ -252,15 +261,53 @@ class DongleManager:
 
         return True, "Erfolgreich verbunden"
 
-    def disconnect(self) -> None:
-        # Stream & Hintergrund-Loops außerhalb von self.lock stoppen, damit
-        # stream_thread beim Senden von 0xF8/0x07 (cmd_stream_release) nicht
-        # gegen self.lock blockiert.
+    def _disconnect_preserve_mode(self) -> None:
         self.stop_stream()
         self._signal_stop.set()
         self.keepalive_stop.set()
         with self.lock:
             self._disconnect_internal()
+
+    def disconnect(self) -> None:
+        self._manual_disconnect = True
+        self._reconnect_stop.set()
+        # Stream & Hintergrund-Loops außerhalb von self.lock stoppen, damit
+        # stream_thread beim Senden von 0xF8/0x07 (cmd_stream_release) nicht
+        # gegen self.lock blockiert.
+        self._disconnect_preserve_mode()
+
+    def _trigger_auto_reconnect(self) -> None:
+        """Startet bei Verbindungsabbruch im 24/7-Betrieb eine Hintergrund-Wiederverbindung."""
+        self._disconnect_preserve_mode()
+        if not self.auto_reconnect or self._manual_disconnect:
+            return
+        if self._reconnect_thread and self._reconnect_thread.is_alive():
+            return
+        self._reconnect_stop.clear()
+
+        def _reconnect_worker() -> None:
+            from ..cli import discovery
+
+            log.warning("Dongle-Verbindung verloren – starte automatische Wiederverbindung …")
+            while not self._reconnect_stop.wait(3.0):
+                if self._manual_disconnect or self.tcp_sock is not None:
+                    return
+                ok, _ = self.connect(self.ip)
+                if ok:
+                    log.info("Auto-Reconnect erfolgreich (%s)", self.ip)
+                    return
+                try:
+                    devs = discovery.discover_dongles(current_ip=self.ip)
+                    if devs and not self._manual_disconnect:
+                        ok2, _ = self.connect(str(devs[0]["ip"]))
+                        if ok2:
+                            log.info("Auto-Reconnect über Discovery erfolgreich (%s)", self.ip)
+                            return
+                except Exception as exc:
+                    log.debug("Auto-Reconnect fehlgeschlagen: %s", exc)
+
+        self._reconnect_thread = threading.Thread(target=_reconnect_worker, daemon=True)
+        self._reconnect_thread.start()
 
     def _disconnect_internal(self) -> None:
         self.stop_stream()
@@ -272,7 +319,7 @@ class DongleManager:
         self.signal_strength = 0
         self.signal_quality = 0
 
-        if self.keepalive_thread is not None:
+        if self.keepalive_thread is not None and threading.current_thread() is not self.keepalive_thread:
             self.keepalive_stop.set()
             self.keepalive_thread.join(timeout=2.0)
             self.keepalive_thread = None
@@ -282,8 +329,11 @@ class DongleManager:
             self.tcp_sock = None
 
     def _signal_monitor_loop(self) -> None:
+        consecutive_errors = 0
         while not self._signal_stop.is_set():
-            if not self.tcp_sock:
+            if not self.tcp_sock or self._keepalive_dead.is_set():
+                if self._keepalive_dead.is_set() and not self._manual_disconnect:
+                    threading.Thread(target=self._trigger_auto_reconnect, daemon=True).start()
                 break
             try:
                 with self.lock:
@@ -291,6 +341,7 @@ class DongleManager:
                         break
                     r = protocol.send_recv(self.tcp_sock, protocol.cmd_signal(), 17, "0x02 signal")
                 if len(r) >= 5:
+                    consecutive_errors = 0
                     strength = min(100, max(0, int(r[3])))
                     quality = min(100, max(0, int(r[4])))
                     self.signal_strength = strength
@@ -298,8 +349,14 @@ class DongleManager:
                     # 0xF6/0x02 liefert r[2]=0x00 nach 0xF6/0x03-Tune auf WISI OR S2D;
                     # Lock ist aktiv, sobald Bit 0 gesetzt ist oder SNR/Qualität > 0.
                     self.signal_locked = bool(r[2] & 0x01) or quality > 0
+                else:
+                    consecutive_errors += 1
             except Exception as exc:
-                log.debug("Signal-Poll fehlgeschlagen: %s", exc)
+                consecutive_errors += 1
+                log.debug("Signal-Poll fehlgeschlagen (%d): %s", consecutive_errors, exc)
+            if consecutive_errors >= 3 and not self._manual_disconnect:
+                threading.Thread(target=self._trigger_auto_reconnect, daemon=True).start()
+                break
             if self._signal_stop.wait(2.5):
                 break
 

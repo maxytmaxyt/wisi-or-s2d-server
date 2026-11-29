@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 import queue
+import shutil
 import time
 
 from starlette.requests import Request
@@ -16,16 +17,31 @@ from ..cli import discovery
 from ..core.models import Channel
 from ..protocol import protocol
 from ..tools.pcap_parser import analyze as pcap_analyze
+from .scheduler import RECORDINGS_DIR
 from .state import manager
-from .transcoder import find_ffmpeg, transcoded_stream_generator
+from .transcoder import find_ffmpeg, find_vaapi_device, smart_stream_generator
 
 
 async def api_status(request: Request) -> JSONResponse:
-    """Liefert aktuellen Verbindungs-, Signal- und Streaming-Status."""
+    """Liefert aktuellen Verbindungs-, Signal-, Speicher- und Streaming-Status."""
+    disk_path = RECORDINGS_DIR if RECORDINGS_DIR.exists() else Path(".")
+    try:
+        usage = shutil.disk_usage(disk_path)
+        disk_free_mb = round(usage.free / 1_048_576, 1)
+        disk_total_mb = round(usage.total / 1_048_576, 1)
+    except OSError:
+        disk_free_mb = 0.0
+        disk_total_mb = 0.0
+
     return JSONResponse({
         "connected": manager.is_connected(),
         "ip": manager.ip,
         "ffmpeg_available": find_ffmpeg() is not None,
+        "system": {
+            "disk_free_mb": disk_free_mb,
+            "disk_total_mb": disk_total_mb,
+            "vaapi_available": find_vaapi_device() is not None,
+        },
         "signal": {
             "locked": manager.signal_locked,
             "strength": manager.signal_strength,
@@ -162,23 +178,34 @@ async def api_stream_video(request: Request) -> Response:
     ffmpeg_bin = find_ffmpeg()
     raw_param = request.query_params.get("raw", "0")
     transcode_param = request.query_params.get("transcode", "auto")
-    svc_name = manager.active_service.name if manager.active_service else ""
-    is_hd = "HD" in svc_name.upper()
+    svc = manager.active_service
+    service_id = svc.service_id if svc else 0
+    is_radio = svc.is_radio if svc else False
 
-    need_transcode = bool(
-        ffmpeg_bin and raw_param != "1" and
-        (transcode_param == "1" or (transcode_param == "auto" and not is_hd))
-    )
+    use_smart = bool(ffmpeg_bin and raw_param != "1" and transcode_param in ("auto", "1"))
 
-    if need_transcode and ffmpeg_bin:
+    if use_smart and ffmpeg_bin:
+        def _set_pipeline(label: str) -> None:
+            manager.engine.stream_stats["pipeline"] = label
+
         async def trans_gen() -> AsyncIterator[bytes]:
             try:
-                async for chunk in transcoded_stream_generator(client_q, ffmpeg_bin, request.is_disconnected):
+                async for chunk in smart_stream_generator(
+                    client_q,
+                    ffmpeg_bin,
+                    request.is_disconnected,
+                    service_id=service_id,
+                    is_radio=is_radio,
+                    force_transcode=(transcode_param == "1"),
+                    on_pipeline=_set_pipeline,
+                ):
                     yield chunk
             finally:
                 manager.unsubscribe_client(client_q)
         output_gen = trans_gen()
     else:
+        manager.engine.stream_stats["pipeline"] = "Direct (Raw TS)"
+
         async def stream_generator() -> AsyncIterator[bytes]:
             try:
                 while True:

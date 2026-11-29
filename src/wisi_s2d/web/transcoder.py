@@ -1,13 +1,17 @@
 """
-transcoder.py – Echtzeit-Transkodierung von MPEG-2 SD nach H.264 per FFmpeg
-===========================================================================
-Wandelt MPEG-2 Video & MP2 Audio für HTML5-Browser (MSE / mpegts.js) in
-H.264 (AVC) + AAC um (Preset ultrafast, zero latency).
+transcoder.py – Intelligente Echtzeit-Transkodierung für HTML5-Browser (MSE / mpegts.js)
+========================================================================================
+Analysiert per PAT/PMT-Probe die tatsächlichen Stream-Codecs und wählt automatisch die
+schnellste Pipeline:
+  - H.264 + AAC        → Direct Raw Pass-Through (0 % Transcode-CPU)
+  - H.264 + MP2/AC3    → Video Stream-Copy + Audio AAC (-c:v copy -c:a aac)
+  - MPEG-2 / HEVC      → Intel VA-API Hardware-Transcode (+ deinterlace_vaapi) oder x264
+  - Radio (nur Audio)  → Audio-Only AAC Transcode
 """
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 import logging
 import os
 from pathlib import Path
@@ -15,6 +19,9 @@ import queue
 import shutil
 import subprocess
 import threading
+import time
+
+from ..core.ts_probe import probe_ts_codecs
 
 log = logging.getLogger("wisi.transcoder")
 
@@ -69,11 +76,12 @@ def is_ffmpeg_available() -> bool:
 
 _vaapi_checked = False
 _vaapi_device: str | None = None
+_vaapi_deint_supported = False
 
 
 def find_vaapi_device(ffmpeg_path: str | None = None) -> str | None:
     """Prüft, ob eine Linux VA-API GPU (z. B. Intel Cherry Trail / Wyse 3040) für h264_vaapi nutzbar ist."""
-    global _vaapi_checked, _vaapi_device
+    global _vaapi_checked, _vaapi_device, _vaapi_deint_supported
     if _vaapi_checked:
         return _vaapi_device
     _vaapi_checked = True
@@ -109,8 +117,31 @@ def find_vaapi_device(ffmpeg_path: str | None = None) -> str | None:
                 check=False,
             )
             if res.returncode == 0:
-                log.info("Hardware-Transkodierung aktiviert (VA-API: %s)", dev)
                 _vaapi_device = str(dev)
+                deint_res = subprocess.run(
+                    [
+                        exe,
+                        "-hide_banner",
+                        "-loglevel", "error",
+                        "-vaapi_device", str(dev),
+                        "-f", "lavfi",
+                        "-i", "color=c=black:s=64x64:d=0.1",
+                        "-vf", "format=nv12,hwupload,deinterlace_vaapi=mode=default:auto=1",
+                        "-c:v", "h264_vaapi",
+                        "-f", "null",
+                        "-",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3.0,
+                    check=False,
+                )
+                _vaapi_deint_supported = deint_res.returncode == 0
+                log.info(
+                    "Hardware-Transkodierung aktiviert (VA-API: %s, Deinterlace: %s)",
+                    dev,
+                    _vaapi_deint_supported,
+                )
                 return _vaapi_device
         except Exception as exc:
             log.debug("VA-API-Test für %s fehlgeschlagen: %s", dev, exc)
@@ -131,55 +162,86 @@ def _lower_process_priority(proc: subprocess.Popen[bytes], niceness: int = 5) ->
         pass
 
 
-def start_ffmpeg_process(ffmpeg_path: str) -> subprocess.Popen[bytes]:
-    """Startet FFmpeg mit optimaler CPU/GPU-Aufteilung (GPU: H.264-Encode, CPU: Audio/Demux)."""
-    vaapi_dev = find_vaapi_device(ffmpeg_path)
-    if vaapi_dev:
-        # Hybrid-Split: CPU macht Demux + MPEG2-Decode + AAC-Audio (max. 2 Threads),
-        # Intel-GPU (VA-API) übernimmt das rechenintensive H.264-Encoding.
+def start_ffmpeg_process(
+    ffmpeg_path: str,
+    mode: str = "transcode",
+) -> subprocess.Popen[bytes]:
+    """Startet FFmpeg im passenden Modus (`copy_aac`, `audio_aac`, `transcode`)."""
+    base = [
+        ffmpeg_path,
+        "-hide_banner",
+        "-loglevel", "error",
+        "-fflags", "+nobuffer+flush_packets",
+        "-probesize", "524288",
+        "-analyzeduration", "1000000",
+    ]
+    if mode == "copy_aac":
         cmd = [
-            ffmpeg_path,
-            "-hide_banner",
-            "-loglevel", "error",
-            "-fflags", "+nobuffer+flush_packets",
-            "-probesize", "524288",
-            "-analyzeduration", "1000000",
-            "-threads", "2",
-            "-vaapi_device", vaapi_dev,
+            *base,
             "-i", "pipe:0",
-            "-vf", "format=nv12,hwupload",
-            "-c:v", "h264_vaapi",
-            "-qp", "23",
+            "-map", "0:v:0",
+            "-map", "0:a:0?",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-f", "mpegts",
+            "pipe:1",
+        ]
+    elif mode == "audio_aac":
+        cmd = [
+            *base,
+            "-i", "pipe:0",
+            "-vn",
+            "-map", "0:a:0?",
             "-c:a", "aac",
             "-b:a", "128k",
             "-f", "mpegts",
             "pipe:1",
         ]
     else:
-        # Reiner CPU-Fallback: mind. 1 Kern für UDP-Stream, AES-Entschlüsselung & Webserver freihalten
-        cpu_count = os.cpu_count() or 2
-        ff_threads = str(max(1, cpu_count - 1))
-        cmd = [
-            ffmpeg_path,
-            "-hide_banner",
-            "-loglevel", "error",
-            "-fflags", "+nobuffer+flush_packets",
-            "-probesize", "524288",
-            "-analyzeduration", "1000000",
-            "-i", "pipe:0",
-            "-threads", ff_threads,
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-tune", "zerolatency",
-            "-crf", "21",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-f", "mpegts",
-            "pipe:1",
-        ]
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        vaapi_dev = find_vaapi_device(ffmpeg_path)
+        if vaapi_dev:
+            vf = (
+                "format=nv12,hwupload,deinterlace_vaapi=mode=default:auto=1"
+                if _vaapi_deint_supported
+                else "format=nv12,hwupload"
+            )
+            cmd = [
+                *base,
+                "-threads", "2",
+                "-vaapi_device", vaapi_dev,
+                "-i", "pipe:0",
+                "-map", "0:v:0?",
+                "-map", "0:a:0?",
+                "-vf", vf,
+                "-c:v", "h264_vaapi",
+                "-qp", "23",
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-f", "mpegts",
+                "pipe:1",
+            ]
+        else:
+            cpu_count = os.cpu_count() or 2
+            ff_threads = str(max(1, cpu_count - 1))
+            cmd = [
+                *base,
+                "-i", "pipe:0",
+                "-map", "0:v:0?",
+                "-map", "0:a:0?",
+                "-threads", ff_threads,
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-tune", "zerolatency",
+                "-crf", "21",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-f", "mpegts",
+                "pipe:1",
+            ]
 
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
@@ -192,13 +254,15 @@ def start_ffmpeg_process(ffmpeg_path: str) -> subprocess.Popen[bytes]:
     return proc
 
 
-async def transcoded_stream_generator(
+async def _run_ffmpeg_stream(
     client_q: queue.Queue[bytes],
     ffmpeg_path: str,
     is_disconnected_fn,
+    mode: str,
+    initial_chunks: list[bytes],
 ) -> AsyncIterator[bytes]:
-    """Liest Roh-TS aus client_q, leitet durch FFmpeg und yieldet H.264-Pakete."""
-    proc = start_ffmpeg_process(ffmpeg_path)
+    """Speist initiale + laufende Chunks in FFmpeg und streamt die Ausgabe."""
+    proc = start_ffmpeg_process(ffmpeg_path, mode=mode)
     stop_event = threading.Event()
 
     def _feeder() -> None:
@@ -206,6 +270,12 @@ async def transcoded_stream_generator(
         if stdin is None:
             return
         try:
+            for chunk in initial_chunks:
+                if stop_event.is_set() or not chunk:
+                    return
+                stdin.write(chunk)
+            stdin.flush()
+
             while not stop_event.is_set():
                 try:
                     chunk = client_q.get(timeout=0.4)
@@ -245,3 +315,113 @@ async def transcoded_stream_generator(
         except Exception:
             pass
         feed_thread.join(timeout=0.5)
+
+
+async def transcoded_stream_generator(
+    client_q: queue.Queue[bytes],
+    ffmpeg_path: str,
+    is_disconnected_fn,
+) -> AsyncIterator[bytes]:
+    """Liest Roh-TS aus client_q, leitet durch FFmpeg und yieldet H.264-Pakete."""
+    async for chunk in _run_ffmpeg_stream(
+        client_q,
+        ffmpeg_path,
+        is_disconnected_fn,
+        mode="transcode",
+        initial_chunks=[],
+    ):
+        yield chunk
+
+
+async def smart_stream_generator(
+    client_q: queue.Queue[bytes],
+    ffmpeg_path: str,
+    is_disconnected_fn,
+    service_id: int = 0,
+    is_radio: bool = False,
+    force_transcode: bool = False,
+    on_pipeline: Callable[[str], None] | None = None,
+) -> AsyncIterator[bytes]:
+    """
+    Erkennt die Codecs der ersten TS-Pakete und wählt die effizienteste Pipeline:
+      - H.264 + AAC      -> Direct Pass-Through
+      - H.264 + MP2/AC3  -> H.264 Copy + AAC Audio
+      - Radio            -> Audio-Only AAC (oder Direct bei AAC)
+      - MPEG-2 / HEVC    -> H.264 (VA-API / x264) + AAC
+    """
+    if force_transcode:
+        vaapi_dev = find_vaapi_device(ffmpeg_path)
+        if on_pipeline:
+            on_pipeline("VA-API GPU" if vaapi_dev else "CPU x264")
+        async for chunk in _run_ffmpeg_stream(
+            client_q, ffmpeg_path, is_disconnected_fn, mode="transcode", initial_chunks=[]
+        ):
+            yield chunk
+        return
+
+    initial_chunks: list[bytes] = []
+    probe_buf = bytearray()
+    detected = None
+    deadline = time.monotonic() + 0.7
+
+    while time.monotonic() < deadline and len(probe_buf) < 393216:
+        if await is_disconnected_fn():
+            return
+        try:
+            chunk = await asyncio.to_thread(client_q.get, timeout=0.15)
+        except queue.Empty:
+            continue
+        if not chunk:
+            return
+        initial_chunks.append(chunk)
+        probe_buf.extend(chunk)
+        detected = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
+        if detected is not None:
+            break
+
+    mode = "transcode"
+    if is_radio or (detected and detected.video_codec is None and detected.audio_codec is not None):
+        if detected and detected.audio_codec == "aac":
+            mode = "raw"
+            label = "Direct (AAC)"
+        else:
+            mode = "audio_aac"
+            label = "Radio AAC"
+    elif detected and detected.video_codec == "h264":
+        if detected.audio_codec == "aac":
+            mode = "raw"
+            label = "Direct (H.264+AAC)"
+        else:
+            mode = "copy_aac"
+            label = "H.264 Copy + AAC"
+    else:
+        vaapi_dev = find_vaapi_device(ffmpeg_path)
+        label = "VA-API GPU" if vaapi_dev else "CPU x264"
+
+    log.info("Smart-Stream Pipeline gewählt: %s (mode=%s, detected=%s)", label, mode, detected)
+    if on_pipeline:
+        on_pipeline(label)
+
+    if mode == "raw":
+        for chunk in initial_chunks:
+            yield chunk
+        while True:
+            if await is_disconnected_fn():
+                break
+            try:
+                chunk = await asyncio.to_thread(client_q.get, timeout=0.5)
+                if not chunk:
+                    break
+                yield chunk
+            except queue.Empty:
+                continue
+        return
+
+    async for chunk in _run_ffmpeg_stream(
+        client_q,
+        ffmpeg_path,
+        is_disconnected_fn,
+        mode=mode,
+        initial_chunks=initial_chunks,
+    ):
+        yield chunk

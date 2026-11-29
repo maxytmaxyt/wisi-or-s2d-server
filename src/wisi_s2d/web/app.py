@@ -194,6 +194,7 @@ def run_ui(
     print("=" * 64 + "\n")
 
     if auto_connect:
+        manager.auto_reconnect = True
         threading.Thread(target=_auto_connect_worker, daemon=True).start()
 
     if open_browser:

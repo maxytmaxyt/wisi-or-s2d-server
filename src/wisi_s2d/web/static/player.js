@@ -1,10 +1,38 @@
 /**
- * player.js – Video Player & Streaming-Steuerung (mpegts.js + Timeshift)
+ * player.js – Video Player & Streaming-Steuerung (Lazy mpegts.js + Timeshift)
  */
 let activeProgIdx = null;
 let activeChannelName = '';
 let activeChannelFta = true;
 let player = null;
+let _mpegtsLoadPromise = null;
+let _lastTimeUpdateMs = 0;
+let _lastTimeText = '';
+let _playerRetryCount = 0;
+let _playerRetryTimer = null;
+
+function ensureMpegtsLoaded() {
+  if (typeof window.mpegts !== 'undefined') {
+    return Promise.resolve(window.mpegts);
+  }
+  if (_mpegtsLoadPromise) {
+    return _mpegtsLoadPromise;
+  }
+  const videoElement = document.getElementById('videoElement');
+  const src = videoElement?.getAttribute('data-mpegts-src') || '/static/mpegts.min.js';
+  _mpegtsLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.onload = () => resolve(window.mpegts);
+    script.onerror = () => {
+      _mpegtsLoadPromise = null;
+      reject(new Error('mpegts.min.js konnte nicht geladen werden'));
+    };
+    document.head.appendChild(script);
+  });
+  return _mpegtsLoadPromise;
+}
 
 function setStandbyVisible(visible) {
   const standby = document.getElementById('videoStandby');
@@ -17,10 +45,15 @@ function setTimeshiftEnabled(enabled) {
   const bar = document.getElementById('timeshiftBar');
   if (bar) {
     bar.classList.toggle('disabled-bar', !enabled);
+    bar.classList.toggle('is-idle', !enabled);
   }
 }
 
 function destroyMpegtsPlayer() {
+  if (_playerRetryTimer) {
+    clearTimeout(_playerRetryTimer);
+    _playerRetryTimer = null;
+  }
   if (player) {
     try {
       player.pause();
@@ -42,7 +75,8 @@ function buildStreamUrl(progIdx) {
   return base;
 }
 
-function playChannel(progIdx, name, fta) {
+async function playChannel(progIdx, name, fta) {
+  const prevIdx = activeProgIdx;
   activeProgIdx = progIdx;
   activeChannelName = name;
   activeChannelFta = Boolean(fta);
@@ -71,7 +105,18 @@ function playChannel(progIdx, name, fta) {
 
   setStandbyVisible(false);
   setTimeshiftEnabled(true);
-  renderChannels();
+  if (typeof updateActiveChannelRow === 'function') {
+    updateActiveChannelRow(prevIdx, activeProgIdx);
+  }
+
+  try {
+    await ensureMpegtsLoaded();
+  } catch (err) {
+    console.warn('[Player] mpegts load fallback:', err);
+  }
+
+  if (activeProgIdx !== progIdx) return;
+  _playerRetryCount = 0;
 
   if (typeof mpegts !== 'undefined' && mpegts.getFeatureList().mseLivePlayback) {
     player = mpegts.createPlayer({
@@ -91,6 +136,16 @@ function playChannel(progIdx, name, fta) {
 
     player.on(mpegts.Events.ERROR, (type, detail, info) => {
       console.warn('[Player] mpegts error:', type, detail, info);
+      if (type === mpegts.ErrorTypes.NETWORK_ERROR && activeProgIdx === progIdx && _playerRetryCount < 3) {
+        _playerRetryCount += 1;
+        showToast(`Stream-Verbindung unterbrochen – Wiederverbindung (${_playerRetryCount}/3)…`);
+        _playerRetryTimer = setTimeout(() => {
+          if (activeProgIdx === progIdx) {
+            playChannel(progIdx, name, fta);
+          }
+        }, 1200 * _playerRetryCount);
+        return;
+      }
       if (type === mpegts.ErrorTypes.MEDIA_ERROR || (detail && String(detail).includes('codec'))) {
         showToast('Codec-Hinweis: Teste "Transcode (H.264)" im Modus-Menü oder "In VLC öffnen".', 'error');
       }
@@ -113,6 +168,7 @@ function onStreamModeChange() {
 }
 
 async function stopStream() {
+  const prevIdx = activeProgIdx;
   destroyMpegtsPlayer();
   const videoElement = document.getElementById('videoElement');
   if (videoElement) {
@@ -131,6 +187,11 @@ async function stopStream() {
   const ftaBadge = document.getElementById('playerFtaBadge');
   ftaBadge.className = 'tag neutral';
   ftaBadge.textContent = 'Bereit';
+  const pipeBadge = document.getElementById('playerPipelineBadge');
+  if (pipeBadge) {
+    pipeBadge.style.display = 'none';
+    pipeBadge.textContent = '';
+  }
   const nowEl = document.getElementById('playerNowPlaying');
   if (nowEl) nowEl.textContent = 'Kein aktiver Stream';
 
@@ -141,7 +202,9 @@ async function stopStream() {
   setStandbyVisible(true);
   setTimeshiftEnabled(false);
   updateTimeshiftUI();
-  renderChannels();
+  if (typeof updateActiveChannelRow === 'function') {
+    updateActiveChannelRow(prevIdx, null);
+  }
   showToast('Stream gestoppt.');
 }
 
@@ -209,13 +272,22 @@ async function toggleRecording() {
 }
 
 function playRecordedFile(filename) {
+  const prevIdx = activeProgIdx;
   destroyMpegtsPlayer();
+  if (prevIdx && prevIdx > 0) {
+    fetch('/api/stream/stop', { method: 'POST' }).catch(() => {});
+  }
   activeProgIdx = 0;
   activeChannelName = filename;
   document.getElementById('playerChannelName').textContent = 'Aufnahme: ' + filename;
   const ftaBadge = document.getElementById('playerFtaBadge');
   ftaBadge.className = 'tag fta';
   ftaBadge.textContent = 'Aufnahme';
+  const pipeBadge = document.getElementById('playerPipelineBadge');
+  if (pipeBadge) {
+    pipeBadge.style.display = 'none';
+    pipeBadge.textContent = '';
+  }
   const nowEl = document.getElementById('playerNowPlaying');
   if (nowEl) nowEl.textContent = 'Wiedergabe einer gespeicherten Aufnahme';
 
@@ -231,7 +303,9 @@ function playRecordedFile(filename) {
   videoElement.controls = true;
   videoElement.play().catch(e => console.log('Wiedergabe:', e));
 
-  renderChannels();
+  if (typeof updateActiveChannelRow === 'function') {
+    updateActiveChannelRow(prevIdx, null);
+  }
   switchTab('tv');
   showToast('Spiele Aufnahme: ' + filename);
 }
@@ -351,22 +425,62 @@ async function saveTimeshiftRecording() {
 document.addEventListener('DOMContentLoaded', () => {
   const videoElement = document.getElementById('videoElement');
   if (videoElement) {
+    videoElement.addEventListener('playing', () => {
+      const nowEl = document.getElementById('playerNowPlaying');
+      if (nowEl && nowEl.textContent === 'Live-Signal wird geladen…') {
+        nowEl.textContent = 'Live-Wiedergabe aktiv';
+      }
+    });
+    // Throttle timeupdate auf ca. 1 Hz zur Entlastung von CPU/DOM auf Mini-PCs
     videoElement.addEventListener('timeupdate', () => {
+      const now = performance.now();
+      if (now - _lastTimeUpdateMs < 900) return;
+      _lastTimeUpdateMs = now;
+
       if (activeProgIdx === 0 && !isNaN(videoElement.currentTime)) {
         const cur = Math.round(videoElement.currentTime);
         const m = String(Math.floor(cur / 60)).padStart(2, '0');
         const s = String(cur % 60).padStart(2, '0');
+        let nextText = `${m}:${s}`;
         if (!isNaN(videoElement.duration) && isFinite(videoElement.duration) && videoElement.duration > 0) {
           const tot = Math.round(videoElement.duration);
           const tm = String(Math.floor(tot / 60)).padStart(2, '0');
           const ts = String(tot % 60).padStart(2, '0');
-          document.getElementById('metricDuration').textContent = `${m}:${s} / ${tm}:${ts}`;
-        } else {
-          document.getElementById('metricDuration').textContent = `${m}:${s}`;
+          nextText = `${m}:${s} / ${tm}:${ts}`;
+        }
+        if (nextText !== _lastTimeText) {
+          _lastTimeText = nextText;
+          document.getElementById('metricDuration').textContent = nextText;
         }
       } else if (activeProgIdx && activeProgIdx > 0) {
         updateTimeshiftUI();
       }
     });
   }
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const tvPane = document.getElementById('tab-tv');
+    if (!tvPane || tvPane.hidden) return;
+    const vid = document.getElementById('videoElement');
+    if ((e.key === ' ' || e.key.toLowerCase() === 'k') && activeProgIdx !== null && vid) {
+      e.preventDefault();
+      if (vid.paused) vid.play().catch(() => {});
+      else vid.pause();
+    } else if (e.key.toLowerCase() === 'm' && vid) {
+      vid.muted = !vid.muted;
+      showToast(vid.muted ? 'Ton aus' : 'Ton an');
+    } else if (e.key.toLowerCase() === 'f' && vid) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (vid.requestFullscreen) vid.requestFullscreen().catch(() => {});
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && typeof filteredChannels !== 'undefined' && filteredChannels.length > 0) {
+      e.preventDefault();
+      const idx = filteredChannels.findIndex(c => c.prog_idx === activeProgIdx);
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      const nextIdx = idx < 0 ? 0 : (idx + step + filteredChannels.length) % filteredChannels.length;
+      const ch = filteredChannels[nextIdx];
+      if (ch) playChannel(ch.prog_idx, ch.name, ch.fta);
+    }
+  });
 });

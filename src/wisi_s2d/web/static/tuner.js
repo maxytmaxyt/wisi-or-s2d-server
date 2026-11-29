@@ -11,10 +11,14 @@ function applyTransponderPreset(freq, pol, sr, sat) {
 }
 
 async function tuneTransponder() {
-  const freq = document.getElementById('tuneFreq').value;
+  const freq = parseInt(document.getElementById('tuneFreq').value, 10);
   const pol = document.getElementById('tunePol').value;
-  const sym = document.getElementById('tuneSr').value;
-  const sat_lon = document.getElementById('tuneSat').value;
+  const sym = parseInt(document.getElementById('tuneSr').value, 10);
+  const sat_lon = parseInt(document.getElementById('tuneSat').value, 10);
+  if (isNaN(freq) || isNaN(sym) || isNaN(sat_lon)) {
+    showToast('Bitte gültige Zahlen für Frequenz, Symbolrate und Satellit eingeben.', 'error');
+    return;
+  }
   showToast('Stelle Transponder ein…');
   try {
     const res = await fetch('/api/tuner/tune', {

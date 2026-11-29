@@ -30,12 +30,18 @@ class ChannelManager:
         self.channels: list[Channel] = []
         self.services: list[ServiceEntry] = []
         self.epg_data: dict[int, list[dict]] = {}
+        self._epg_attempted: set[int] = set()
+        self._epg_lock = threading.Lock()
         self._load_cached_epg()
 
     def _load_cached_epg(self) -> None:
         epg_file = Path("epg.json")
         if not epg_file.is_file():
-            return
+            fallback_epg = Path(__file__).resolve().parents[3] / "epg.json"
+            if fallback_epg.is_file():
+                epg_file = fallback_epg
+            else:
+                return
         try:
             data = json.loads(epg_file.read_text(encoding="utf-8"))
             for ch in data.get("channels", []):
@@ -120,3 +126,26 @@ class ChannelManager:
         except Exception as e:
             log.warning("EPG-Aktualisierung fehlgeschlagen: %s", e)
         return self.epg_data
+
+    def ensure_epg_for_service_async(self, svc: ServiceEntry) -> None:
+        """Lädt EPG für einen einzelnen laufenden Sender im Hintergrund, falls noch nicht vorhanden."""
+        if not self.manager.tcp_sock or svc.service_id <= 0:
+            return
+        with self._epg_lock:
+            if svc.service_id in self.epg_data or svc.service_id in self._epg_attempted:
+                return
+            self._epg_attempted.add(svc.service_id)
+
+        def _fetch_one() -> None:
+            sock = self.manager.tcp_sock
+            if not sock:
+                return
+            try:
+                events = epg_module._fetch_epg_for_service(sock, self.manager.lock, svc)
+                if events:
+                    self.epg_data[svc.service_id] = events
+                    log.debug("Auto-EPG für %s (%d Events) geladen", svc.name, len(events))
+            except Exception as exc:
+                log.debug("Auto-EPG für %s fehlgeschlagen: %s", svc.name, exc)
+
+        threading.Thread(target=_fetch_one, daemon=True).start()

@@ -15,12 +15,17 @@ from typing import TYPE_CHECKING, Any
 
 from ..core.models import ServiceEntry
 from ..core.stream import stream
+from ..protocol import protocol
 from .scheduler import RECORDINGS_DIR
 
 if TYPE_CHECKING:
     from .streamer import DongleManager
 
 log = logging.getLogger("wisi.ui.stream_engine")
+
+TIMESHIFT_MAX_BYTES = 256 * 1024 * 1024
+TIMESHIFT_TRIM_KEEP_BYTES = 128 * 1024 * 1024
+MIN_FREE_DISK_BYTES = 300 * 1024 * 1024
 
 
 class StreamEngine:
@@ -42,10 +47,18 @@ class StreamEngine:
             "bytes": 0,
             "blocks": 0,
             "elapsed": 0.0,
+            "pipeline": "",
         }
         self.timeshift_file: Any = None
         self.timeshift_path = RECORDINGS_DIR / "_timeshift.ts"
         self.timeshift_lock = threading.Lock()
+        self._timeshift_bytes = 0
+        self._timeshift_disk_full = False
+        if self.timeshift_path.is_file():
+            try:
+                self.timeshift_path.unlink()
+            except OSError:
+                pass
 
     def start_stream(self, prog_idx: int) -> bool:
         with self._op_lock:
@@ -79,9 +92,17 @@ class StreamEngine:
                         self.timeshift_file.close()
                     except Exception:
                         pass
+                self._timeshift_bytes = 0
+                self._timeshift_disk_full = False
                 try:
                     self.timeshift_path.parent.mkdir(parents=True, exist_ok=True)
-                    self.timeshift_file = open(self.timeshift_path, "wb")  # noqa: SIM115
+                    free_bytes = shutil.disk_usage(self.timeshift_path.parent).free
+                    if free_bytes >= MIN_FREE_DISK_BYTES:
+                        self.timeshift_file = open(self.timeshift_path, "wb")  # noqa: SIM115
+                    else:
+                        self._timeshift_disk_full = True
+                        self.timeshift_file = None
+                        log.warning("Weniger als 300 MB frei – Timeshift-Puffer pausiert.")
                 except Exception as e:
                     log.warning("Konnte Timeshift-Puffer nicht öffnen: %s", e)
                     self.timeshift_file = None
@@ -96,8 +117,10 @@ class StreamEngine:
                 "bytes": 0,
                 "blocks": 0,
                 "elapsed": 0.0,
+                "pipeline": "",
             }
 
+            self.manager.ch_mgr.ensure_epg_for_service_async(svc)
             self.stream_thread = threading.Thread(
                 target=self._run_stream_worker,
                 args=(svc,),
@@ -161,10 +184,19 @@ class StreamEngine:
 
             self.manager.scheduler.write_chunk(chunk)
             with self.timeshift_lock:
-                if self.timeshift_file:
+                if self.timeshift_file and not self._timeshift_disk_full:
                     try:
+                        if self._timeshift_bytes % (5 * 1024 * 1024) < len(chunk):
+                            if shutil.disk_usage(self.timeshift_path.parent).free < MIN_FREE_DISK_BYTES:
+                                self._timeshift_disk_full = True
+                                self.timeshift_file.close()
+                                self.timeshift_file = None
+                                log.warning("Speicher < 300 MB – Timeshift-Puffer gestoppt.")
+                                return
                         self.timeshift_file.write(chunk)
-                        self.timeshift_file.flush()
+                        self._timeshift_bytes += len(chunk)
+                        if self._timeshift_bytes >= TIMESHIFT_MAX_BYTES:
+                            self._rotate_timeshift_locked()
                     except Exception:
                         pass
 
@@ -208,6 +240,31 @@ class StreamEngine:
         with self.stream_clients_lock:
             if q in self.stream_clients:
                 self.stream_clients.remove(q)
+
+    def _rotate_timeshift_locked(self) -> None:
+        """Begrenzt den Timeshift-Puffer auf TIMESHIFT_MAX_BYTES (188B-TS-aligned)."""
+        if not self.timeshift_file:
+            return
+        try:
+            self.timeshift_file.flush()
+            self.timeshift_file.close()
+            self.timeshift_file = None
+            keep = TIMESHIFT_TRIM_KEEP_BYTES - (TIMESHIFT_TRIM_KEEP_BYTES % protocol.TS_PKT_SIZE)
+            tmp_path = self.timeshift_path.with_suffix(".tmp")
+            with self.timeshift_path.open("rb") as fin:
+                fin.seek(max(0, self.timeshift_path.stat().st_size - keep))
+                tail = fin.read()
+            offset = len(tail) % protocol.TS_PKT_SIZE
+            if offset:
+                tail = tail[offset:]
+            tmp_path.write_bytes(tail)
+            tmp_path.replace(self.timeshift_path)
+            self._timeshift_bytes = len(tail)
+            self.timeshift_file = open(self.timeshift_path, "ab")  # noqa: SIM115
+            log.info("Timeshift-Puffer rotiert (%.1f MB behalten).", len(tail) / 1_048_576)
+        except Exception as exc:
+            log.warning("Timeshift-Rotation fehlgeschlagen: %s", exc)
+            self._timeshift_bytes = 0
 
     def save_timeshift_as_recording(self) -> tuple[bool, str]:
         """Sichert den aktuellen Timeshift-Puffer als eigenständige Aufnahme."""

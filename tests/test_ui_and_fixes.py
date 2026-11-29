@@ -530,6 +530,142 @@ class BugfixRegressionTests(unittest.TestCase):
         self.assertEqual(body["timer"]["prog_idx"], 0x40B7008F)
         state.manager.delete_timer(body["timer"]["id"])
 
+    def test_ts_probe_detects_h264_mpeg2_and_radio_codecs(self) -> None:
+        from wisi_s2d.core.ts_probe import probe_ts_codecs
+
+        def _make_ts_pkt(pid: int, payload_unit: bytes) -> bytes:
+            hdr = bytes([0x47, 0x40 | ((pid >> 8) & 0x1F), pid & 0xFF, 0x10])
+            return (hdr + b"\x00" + payload_unit).ljust(188, b"\xFF")
+
+        pat_sec = b"\x00\xB0\x0D\x00\x01\xC1\x00\x00" + struct.pack(">HH", 11110, 0xE100) + b"\x00\x00\x00\x00"
+        pat_pkt = _make_ts_pkt(0x0000, pat_sec)
+
+        def _make_pmt(streams: list[tuple[int, int, bytes]]) -> bytes:
+            body = bytearray(b"\x00\x01\xC1\x00\x00\xE0\x10\xF0\x00")
+            for stype, epid, desc in streams:
+                body.extend(struct.pack(">BHH", stype, 0xE000 | epid, len(desc)))
+                body.extend(desc)
+            sec_len = len(body) + 4
+            sec = b"\x02" + struct.pack(">H", 0xB000 | sec_len) + bytes(body) + b"\x00\x00\x00\x00"
+            return _make_ts_pkt(0x0100, sec)
+
+        info_h264 = probe_ts_codecs(pat_pkt + _make_pmt([(0x1B, 0x101, b""), (0x03, 0x102, b"")]), 11110)
+        self.assertIsNotNone(info_h264)
+        self.assertEqual((info_h264.video_codec, info_h264.audio_codec), ("h264", "mp2"))
+
+        info_mpeg2_ac3 = probe_ts_codecs(pat_pkt + _make_pmt([(0x02, 0x101, b""), (0x06, 0x102, b"\x6A\x01\x00")]), 11110)
+        self.assertIsNotNone(info_mpeg2_ac3)
+        self.assertEqual((info_mpeg2_ac3.video_codec, info_mpeg2_ac3.audio_codec), ("mpeg2", "ac3"))
+
+        info_radio = probe_ts_codecs(pat_pkt + _make_pmt([(0x0F, 0x102, b"")]), 11110)
+        self.assertIsNotNone(info_radio)
+        self.assertIsNone(info_radio.video_codec)
+        self.assertEqual(info_radio.audio_codec, "aac")
+
+    def test_smart_stream_generator_selects_optimal_pipeline(self) -> None:
+        import asyncio
+        import queue
+        from unittest.mock import patch
+        from wisi_s2d.web import transcoder
+
+        def _make_ts_pkt(pid: int, payload_unit: bytes) -> bytes:
+            hdr = bytes([0x47, 0x40 | ((pid >> 8) & 0x1F), pid & 0xFF, 0x10])
+            return (hdr + b"\x00" + payload_unit).ljust(188, b"\xFF")
+
+        pat = _make_ts_pkt(0x0000, b"\x00\xB0\x0D\x00\x01\xC1\x00\x00" + struct.pack(">HH", 1, 0xE100) + b"\x00\x00\x00\x00")
+        pmt_h264_aac = _make_ts_pkt(
+            0x0100,
+            b"\x02\xB0\x17\x00\x01\xC1\x00\x00\xE0\x10\xF0\x00"
+            + struct.pack(">BHHBHH", 0x1B, 0xE101, 0, 0x0F, 0xE102, 0)
+            + b"\x00\x00\x00\x00",
+        )
+        pmt_h264_mp2 = _make_ts_pkt(
+            0x0100,
+            b"\x02\xB0\x17\x00\x01\xC1\x00\x00\xE0\x10\xF0\x00"
+            + struct.pack(">BHHBHH", 0x1B, 0xE101, 0, 0x03, 0xE102, 0)
+            + b"\x00\x00\x00\x00",
+        )
+
+        async def _never_disc() -> bool:
+            return False
+
+        # Fall 1: H.264 + AAC -> Direct Pass-Through ohne FFmpeg
+        q1: queue.Queue[bytes] = queue.Queue()
+        q1.put(pat + pmt_h264_aac)
+        q1.put(b"")
+        labels1: list[str] = []
+
+        async def _collect_raw() -> list[bytes]:
+            return [c async for c in transcoder.smart_stream_generator(
+                q1, "/usr/bin/ffmpeg", _never_disc, service_id=1, on_pipeline=labels1.append
+            )]
+
+        with patch.object(transcoder, "start_ffmpeg_process") as mock_ff:
+            out1 = asyncio.run(_collect_raw())
+            mock_ff.assert_not_called()
+            self.assertEqual(labels1, ["Direct (H.264+AAC)"])
+            self.assertEqual(b"".join(out1), pat + pmt_h264_aac)
+
+        # Fall 2: H.264 + MP2 -> Video Copy + Audio AAC
+        q2: queue.Queue[bytes] = queue.Queue()
+        q2.put(pat + pmt_h264_mp2)
+        q2.put(b"")
+        labels2: list[str] = []
+
+        async def _fake_ff(_q, _ff, _disc, mode, initial_chunks):
+            yield f"mode={mode};len={sum(len(c) for c in initial_chunks)}".encode()
+
+        async def _collect_copy() -> list[bytes]:
+            return [c async for c in transcoder.smart_stream_generator(
+                q2, "/usr/bin/ffmpeg", _never_disc, service_id=1, on_pipeline=labels2.append
+            )]
+
+        with patch.object(transcoder, "_run_ffmpeg_stream", side_effect=_fake_ff):
+            out2 = asyncio.run(_collect_copy())
+            self.assertEqual(labels2, ["H.264 Copy + AAC"])
+            self.assertIn(b"mode=copy_aac;", b"".join(out2))
+
+    def test_timeshift_rotation_keeps_188b_alignment(self) -> None:
+        import tempfile
+        from unittest.mock import patch
+        from wisi_s2d.web import stream_engine
+
+        dm = DongleManager()
+        with tempfile.TemporaryDirectory() as tmp:
+            ts_path = Path(tmp) / "_timeshift.ts"
+            pkts = (b"\x47\x17\xDE\x10" + b"\x55" * 184) * 20
+            ts_path.write_bytes(pkts)
+            dm.engine.timeshift_path = ts_path
+            dm.engine.timeshift_file = open(ts_path, "ab")
+            try:
+                with patch.object(stream_engine, "TIMESHIFT_TRIM_KEEP_BYTES", 188 * 7):
+                    dm.engine._rotate_timeshift_locked()
+                dm.engine.timeshift_file.close()
+                dm.engine.timeshift_file = None
+                remaining = ts_path.read_bytes()
+                self.assertEqual(len(remaining), 188 * 7)
+                self.assertEqual(remaining[0], 0x47)
+            finally:
+                if dm.engine.timeshift_file:
+                    dm.engine.timeshift_file.close()
+                    dm.engine.timeshift_file = None
+
+    def test_api_status_includes_system_disk_and_vaapi(self) -> None:
+        import asyncio
+        from starlette.requests import Request
+        from wisi_s2d.web import api_stream
+
+        scope = {"type": "http", "method": "GET", "path": "/api/status", "headers": [], "query_string": b""}
+
+        async def receive() -> dict[str, object]:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        res = asyncio.run(api_stream.api_status(Request(scope, receive)))
+        data = json.loads(res.body.decode("utf-8"))
+        self.assertIn("system", data)
+        self.assertIn("disk_free_mb", data["system"])
+        self.assertIn("vaapi_available", data["system"])
+
 
 if __name__ == "__main__":
     unittest.main()

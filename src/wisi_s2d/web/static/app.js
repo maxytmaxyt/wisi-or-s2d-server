@@ -1,14 +1,33 @@
 /**
- * app.js – UI-Initialisierung, Tab-Navigation, Status-Polling, EPG & Diagnose
+ * app.js – UI-Initialisierung, Tab-Navigation, ressourcensparendes Polling, EPG & Diagnose
  */
 let currentChannels = [];
 let currentFilter = 'all';
 let cachedEpgData = {};
-let pollInterval = null;
+let pollTimerId = null;
 let toastTimer = null;
 let wasConnected = false;
 let wasScanning = false;
 let ffmpegAvailable = true;
+
+// Progressive Channel-Rendering (begrenzt DOM-Knoten bei 400+ Sendern)
+const CHANNEL_PAGE_SIZE = 80;
+let filteredChannels = [];
+let renderedChannelCount = 0;
+let channelObserver = null;
+let searchDebounceTimer = null;
+let epgDebounceTimer = null;
+
+// Dirty-Check Cache für pollStatus(), damit unveränderte DOM-Nodes nicht neu gestylt werden
+const _uiCache = {};
+function _setTextCached(id, text) {
+  if (_uiCache[id] === text) return;
+  const el = document.getElementById(id);
+  if (el) {
+    el.textContent = text;
+    _uiCache[id] = text;
+  }
+}
 
 function escapeHtml(val) {
   return String(val ?? '')
@@ -32,13 +51,9 @@ function showToast(msg, variant = 'info') {
   toastTimer = setTimeout(() => {
     t.style.display = 'none';
     toastTimer = null;
-  }, 3800);
+  }, 3600);
 }
 
-/**
- * Konvertiert DVB Modified Julian Date (z. B. "61358"), ISO ("2026-11-14")
- * oder "DD/MM/YYYY" in { iso: "YYYY-MM-DD", display: "DD.MM.YYYY" }.
- */
 function parseEpgDateParts(rawDate) {
   const s = String(rawDate || '').trim();
   if (/^\d{5}$/.test(s)) {
@@ -86,12 +101,28 @@ function computeEndTime(timeStr, durStr) {
 }
 
 function switchTab(tabId) {
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-  const targetPane = document.getElementById('tab-' + tabId);
-  if (targetPane) targetPane.classList.add('active');
   const targetBtn = document.querySelector(`.tab-btn[data-tab="tab-${tabId}"]`);
-  if (targetBtn) targetBtn.classList.add('active');
+  const targetPane = document.getElementById('tab-' + tabId);
+
+  document.querySelectorAll('.tab-btn[role="tab"]').forEach(b => {
+    const active = b === targetBtn;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+    b.tabIndex = active ? 0 : -1;
+  });
+
+  document.querySelectorAll('.tab-pane[role="tabpanel"]').forEach(p => {
+    const active = p === targetPane;
+    p.classList.toggle('active', active);
+    p.hidden = !active;
+    if (active) p.setAttribute('tabindex', '0');
+    else p.removeAttribute('tabindex');
+  });
+
+  if (targetBtn && typeof targetBtn.scrollIntoView === 'function') {
+    targetBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   if (tabId === 'recordings') {
     loadRecordings();
     loadTimers();
@@ -101,108 +132,185 @@ function switchTab(tabId) {
   if (tabId === 'epg') loadEpg();
 }
 
+function _nextPollDelay(data) {
+  if (!data) return 5000;
+  const activeWork = Boolean(
+    (data.streaming && data.streaming.is_streaming) ||
+    (data.recording && data.recording.active) ||
+    (data.scan && data.scan.in_progress)
+  );
+  if (activeWork) return 2500;
+  return data.connected ? 5000 : 10000;
+}
+
+function _scheduleNextPoll(delayMs) {
+  if (pollTimerId) {
+    clearTimeout(pollTimerId);
+    pollTimerId = null;
+  }
+  if (!document.hidden) {
+    pollTimerId = setTimeout(pollStatus, delayMs);
+  }
+}
+
 async function pollStatus() {
+  let nextDelay = 5000;
   try {
     const res = await fetch('/api/status');
-    if (!res.ok) return;
+    if (!res.ok) {
+      _scheduleNextPoll(nextDelay);
+      return;
+    }
     const data = await res.json();
+    nextDelay = _nextPollDelay(data);
 
     if (typeof data.ffmpeg_available === 'boolean') {
       ffmpegAvailable = data.ffmpeg_available;
     }
 
-    // Connection badge & button
-    const badge = document.getElementById('connBadge');
-    const btnConn = document.getElementById('btnConnect');
+    // Connection badge & button (nur bei Änderung schreiben)
     wasConnected = Boolean(data.connected);
-    if (data.connected) {
-      badge.className = 'badge connected';
-      badge.textContent = 'Verbunden (' + data.ip + ')';
-      if (btnConn) {
-        btnConn.textContent = 'Trennen';
-        btnConn.className = 'secondary';
-      }
-    } else {
-      badge.className = 'badge disconnected';
-      badge.textContent = 'Getrennt';
-      if (btnConn) {
-        btnConn.textContent = 'Verbinden';
-        btnConn.className = 'primary';
+    const connKey = `${wasConnected}:${data.ip || ''}`;
+    if (_uiCache._connKey !== connKey) {
+      _uiCache._connKey = connKey;
+      const badge = document.getElementById('connBadge');
+      const btnConn = document.getElementById('btnConnect');
+      if (wasConnected) {
+        badge.className = 'badge connected';
+        badge.textContent = `Verbunden (${data.ip})`;
+        const ipInput = document.getElementById('dongleIpInput');
+        if (ipInput && data.ip && document.activeElement !== ipInput) {
+          ipInput.value = data.ip;
+        }
+        if (btnConn) {
+          btnConn.textContent = 'Trennen';
+          btnConn.className = 'secondary sm';
+        }
+      } else {
+        badge.className = 'badge disconnected';
+        badge.textContent = 'Getrennt';
+        if (btnConn) {
+          btnConn.textContent = 'Verbinden';
+          btnConn.className = 'primary sm';
+        }
       }
     }
 
     // Signal Gauges (0-100%)
-    const rawStr = data.signal.strength || 0;
-    const rawQual = data.signal.quality || 0;
+    const rawStr = data.signal?.strength || 0;
+    const rawQual = data.signal?.quality || 0;
     const agc = Math.min(100, Math.max(0, Math.round(rawStr <= 100 ? rawStr : (rawStr * 100 / 255))));
     const snr = Math.min(100, Math.max(0, Math.round(rawQual <= 100 ? rawQual : (rawQual * 100 / 255))));
-    document.getElementById('gaugeAgc').style.width = agc + '%';
-    document.getElementById('valAgc').textContent = agc + '%';
-    document.getElementById('gaugeSnr').style.width = snr + '%';
-    document.getElementById('valSnr').textContent = snr + '%';
-
-    const lockBadge = document.getElementById('gaugeLock');
-    if (data.signal.locked) {
-      lockBadge.className = 'badge connected';
-      lockBadge.textContent = 'Gelockt';
-    } else {
-      lockBadge.className = 'badge';
-      lockBadge.textContent = 'Kein Lock';
+    if (_uiCache._agc !== agc) {
+      _uiCache._agc = agc;
+      document.getElementById('gaugeAgc').style.width = `${agc}%`;
+      document.getElementById('valAgc').textContent = `${agc}%`;
+    }
+    if (_uiCache._snr !== snr) {
+      _uiCache._snr = snr;
+      document.getElementById('gaugeSnr').style.width = `${snr}%`;
+      document.getElementById('valSnr').textContent = `${snr}%`;
     }
 
-    // Tab counters
-    const epgBadge = document.getElementById('tabCountEpg');
-    if (epgBadge && typeof data.epg_count === 'number') {
-      epgBadge.textContent = String(data.epg_count);
+    const locked = Boolean(data.signal?.locked);
+    if (_uiCache._locked !== locked) {
+      _uiCache._locked = locked;
+      const lockBadge = document.getElementById('gaugeLock');
+      lockBadge.className = locked ? 'badge connected' : 'badge';
+      lockBadge.textContent = locked ? 'Lock' : 'Kein Lock';
+    }
+
+    if (typeof data.epg_count === 'number') {
+      if (_uiCache._epgCount !== undefined && data.epg_count > _uiCache._epgCount) {
+        loadChannels();
+      }
+      _uiCache._epgCount = data.epg_count;
+      _setTextCached('tabCountEpg', String(data.epg_count));
+    }
+
+    if (data.system && typeof data.system.disk_free_mb === 'number') {
+      const freeMb = data.system.disk_free_mb;
+      const freeLabel = freeMb >= 1024
+        ? `Speicher: ${(freeMb / 1024).toFixed(1)} GB frei`
+        : `Speicher: ${Math.round(freeMb)} MB frei`;
+      if (_uiCache._diskFreeLabel !== freeLabel) {
+        _uiCache._diskFreeLabel = freeLabel;
+        const diskBadge = document.getElementById('diskFreeBadge');
+        if (diskBadge) {
+          diskBadge.textContent = freeLabel;
+          diskBadge.className = freeMb < 500 ? 'tag enc' : 'tag neutral';
+        }
+      }
     }
 
     // Streaming metrics
     if (data.streaming && data.streaming.is_streaming) {
       const kb = Math.round(data.streaming.kbps || 0);
       const mbit = (kb * 8 / 1024).toFixed(1);
-      document.getElementById('metricBitrate').textContent = `${kb} KB/s (${mbit} Mbit/s)`;
-      document.getElementById('metricBytes').textContent = `${(data.streaming.bytes / 1048576).toFixed(1)} MB`;
+      _setTextCached('metricBitrate', `${kb} KB/s (${mbit} Mbit/s)`);
+      _setTextCached('metricBytes', `${(data.streaming.bytes / 1048576).toFixed(1)} MB`);
       const dur = Math.round(data.streaming.elapsed || data.streaming.elapsed_seconds || 0);
       const m = String(Math.floor(dur / 60)).padStart(2, '0');
       const s = String(dur % 60).padStart(2, '0');
-      document.getElementById('metricDuration').textContent = `${m}:${s}`;
+      _setTextCached('metricDuration', `${m}:${s}`);
+
+      const pipe = data.streaming.pipeline || '';
+      if (_uiCache._pipeline !== pipe) {
+        _uiCache._pipeline = pipe;
+        const pipeBadge = document.getElementById('playerPipelineBadge');
+        if (pipeBadge) {
+          if (pipe) {
+            pipeBadge.textContent = pipe;
+            pipeBadge.style.display = 'inline-flex';
+            pipeBadge.className = pipe.includes('VA-API') || pipe.includes('Direct') || pipe.includes('Copy') ? 'tag fta' : 'tag neutral';
+          } else {
+            pipeBadge.style.display = 'none';
+          }
+        }
+      }
     } else if (activeProgIdx === null) {
-      document.getElementById('metricBitrate').textContent = '0 KB/s';
-      document.getElementById('metricBytes').textContent = '0.0 MB';
-      document.getElementById('metricDuration').textContent = '00:00';
+      _setTextCached('metricBitrate', '0 KB/s');
+      _setTextCached('metricBytes', '0.0 MB');
+      _setTextCached('metricDuration', '00:00');
+      if (_uiCache._pipeline) {
+        _uiCache._pipeline = '';
+        const pipeBadge = document.getElementById('playerPipelineBadge');
+        if (pipeBadge) pipeBadge.style.display = 'none';
+      }
     }
 
     // Recording state
-    const recBtn = document.getElementById('btnRecPlayer');
-    const tabRecBadge = document.getElementById('tabRecBadge');
-    const recBanner = document.getElementById('activeRecBanner');
-    if (data.recording && data.recording.active) {
-      const recSec = Math.round(data.recording.seconds || 0);
-      const recMb = ((data.recording.bytes || 0) / 1048576).toFixed(1);
-      if (recBtn) {
-        recBtn.className = 'danger';
-        recBtn.textContent = `Aufnahme stoppen (${recSec}s)`;
-      }
-      if (tabRecBadge) {
-        tabRecBadge.style.display = 'inline-flex';
-        tabRecBadge.className = 'tab-count rec-dot';
-        tabRecBadge.textContent = `${recSec}s`;
-      }
-      if (recBanner) {
-        recBanner.classList.add('visible');
-        document.getElementById('activeRecTitle').textContent = 'Aufnahme läuft: ' + (data.recording.path || '');
-        document.getElementById('activeRecMeta').textContent = `${recMb} MB • ${recSec} s`;
-      }
-    } else {
-      if (recBtn) {
-        recBtn.className = 'secondary';
-        recBtn.textContent = 'Aufnahme';
-      }
-      if (tabRecBadge) {
-        tabRecBadge.style.display = 'none';
-      }
-      if (recBanner) {
-        recBanner.classList.remove('visible');
+    const isRec = Boolean(data.recording && data.recording.active);
+    const recSec = isRec ? Math.round(data.recording.seconds || 0) : 0;
+    const recMb = isRec ? ((data.recording.bytes || 0) / 1048576).toFixed(1) : '0.0';
+    const recKey = isRec ? `1:${recSec}:${recMb}:${data.recording.path || ''}` : '0';
+    if (_uiCache._recKey !== recKey) {
+      _uiCache._recKey = recKey;
+      const recBtn = document.getElementById('btnRecPlayer');
+      const tabRecBadge = document.getElementById('tabRecBadge');
+      const recBanner = document.getElementById('activeRecBanner');
+      if (isRec) {
+        if (recBtn) {
+          recBtn.className = 'danger sm';
+          recBtn.textContent = `Stopp (${recSec}s)`;
+        }
+        if (tabRecBadge) {
+          tabRecBadge.style.display = 'inline-flex';
+          tabRecBadge.className = 'tab-count rec-dot';
+          tabRecBadge.textContent = `${recSec}s`;
+        }
+        if (recBanner) {
+          recBanner.classList.add('visible');
+          document.getElementById('activeRecTitle').textContent = `Aufnahme läuft: ${data.recording.path || ''}`;
+          document.getElementById('activeRecMeta').textContent = `${recMb} MB • ${recSec} s`;
+        }
+      } else {
+        if (recBtn) {
+          recBtn.className = 'secondary sm';
+          recBtn.textContent = 'Aufnahme';
+        }
+        if (tabRecBadge) tabRecBadge.style.display = 'none';
+        if (recBanner) recBanner.classList.remove('visible');
       }
     }
 
@@ -211,25 +319,27 @@ async function pollStatus() {
     if (data.scan && data.scan.in_progress) {
       wasScanning = true;
       if (scanBox) scanBox.style.display = 'block';
-      document.getElementById('scanStatusLabel').textContent = 'Suchlauf läuft…';
-      document.getElementById('scanProgressBar').style.width = (data.scan.progress || 0) + '%';
-      document.getElementById('scanProgressText').textContent = (data.scan.progress || 0) + '%';
-      document.getElementById('scanTvCount').textContent = data.scan.tv_count || 0;
-      document.getElementById('scanRadioCount').textContent = data.scan.radio_count || 0;
-      const freqEl = document.getElementById('scanFreqText');
-      if (freqEl && data.scan.freq) {
-        freqEl.textContent = `${data.scan.freq} kHz (${data.scan.symbol_rate || 0} kS/s)`;
+      const pct = data.scan.progress || 0;
+      _setTextCached('scanStatusLabel', 'Suchlauf läuft…');
+      document.getElementById('scanProgressBar').style.width = `${pct}%`;
+      _setTextCached('scanProgressText', `${pct}%`);
+      _setTextCached('scanTvCount', String(data.scan.tv_count || 0));
+      _setTextCached('scanRadioCount', String(data.scan.radio_count || 0));
+      if (data.scan.freq) {
+        _setTextCached('scanFreqText', `${data.scan.freq} kHz (${data.scan.symbol_rate || 0} kS/s)`);
       }
     } else if (wasScanning) {
       wasScanning = false;
-      document.getElementById('scanStatusLabel').textContent = 'Suchlauf abgeschlossen';
+      _setTextCached('scanStatusLabel', 'Suchlauf abgeschlossen');
       document.getElementById('scanProgressBar').style.width = '100%';
-      document.getElementById('scanProgressText').textContent = '100%';
+      _setTextCached('scanProgressText', '100%');
       showToast('Sendersuchlauf abgeschlossen – Senderliste aktualisiert.', 'success');
       loadChannels();
     }
   } catch (err) {
     // Polling error silently ignored during transient server restarts
+  } finally {
+    _scheduleNextPoll(nextDelay);
   }
 }
 
@@ -293,10 +403,10 @@ async function loadChannels() {
     if (!res.ok) return;
     const data = await res.json();
     currentChannels = data.channels || [];
-    const chBadge = document.getElementById('tabCountChannels');
-    if (chBadge) chBadge.textContent = String(currentChannels.length);
+    _setTextCached('tabCountChannels', String(currentChannels.length));
     updateFilterCounts();
     renderChannels();
+    if (typeof populateTimerChannels === 'function') populateTimerChannels();
   } catch (e) {
     console.error(e);
   }
@@ -310,7 +420,7 @@ function updateFilterCounts() {
     fta: currentChannels.filter(c => c.fta).length,
     enc: currentChannels.filter(c => !c.fta).length,
   };
-  const labels = { all: 'Alle', tv: 'TV', radio: 'Radio', fta: 'Frei (FTA)', enc: 'Pay-TV' };
+  const labels = { all: 'Alle', tv: 'TV', radio: 'Radio', fta: 'Frei', enc: 'Pay-TV' };
   document.querySelectorAll('.filter-pill[data-filter]').forEach(p => {
     const key = p.getAttribute('data-filter');
     if (key && labels[key]) {
@@ -347,54 +457,158 @@ function clearChannelSearch() {
   }
 }
 
+function debouncedRenderChannels() {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(renderChannels, 130);
+}
+
+function debouncedRenderEpg() {
+  if (epgDebounceTimer) clearTimeout(epgDebounceTimer);
+  epgDebounceTimer = setTimeout(renderEpg, 140);
+}
+
+function _buildChannelRowHtml(c) {
+  const isPlaying = activeProgIdx === c.prog_idx;
+  const epgText = c.current_show
+    ? `▶ ${c.current_show}${c.current_time ? ' · ' + c.current_time : ''}`
+    : `SID ${c.service_id}`;
+
+  // Ruhigeres UI: nur Radio & Pay-TV als Extra-Badges markieren; Standard-FTA-TV bleibt schlicht
+  const badges = [];
+  if (c.is_radio) badges.push('<span class="tag radio">Radio</span>');
+  if (!c.fta) badges.push('<span class="tag enc">Pay-TV</span>');
+
+  return `
+    <tr class="${isPlaying ? 'channel-active' : ''}" data-prog-idx="${c.prog_idx}">
+      <td class="ch-lcn">${escapeHtml(c.lcn || '-')}</td>
+      <td>
+        <div class="ch-title-line">
+          <span class="ch-name">${escapeHtml(c.name)}</span>
+          ${badges.join('')}
+        </div>
+        <div class="ch-epg" title="${escapeHtml(epgText)}">${escapeHtml(epgText)}</div>
+      </td>
+      <td class="ch-freq">${escapeHtml(c.freq)} ${escapeHtml(c.pol)}</td>
+      <td class="col-act">
+        <button type="button" class="sm ${isPlaying ? 'success' : 'primary'}" data-action="play" data-prog-idx="${c.prog_idx}">${isPlaying ? 'Aktiv' : 'Play'}</button>
+      </td>
+    </tr>
+  `;
+}
+
+function _disconnectChannelObserver() {
+  if (channelObserver) {
+    channelObserver.disconnect();
+    channelObserver = null;
+  }
+}
+
+function _appendChannelChunk() {
+  const tbody = document.getElementById('channelsTableBody');
+  if (!tbody) return;
+
+  const sentinel = document.getElementById('channelLoadSentinel');
+  if (sentinel) sentinel.remove();
+
+  const nextEnd = Math.min(filteredChannels.length, renderedChannelCount + CHANNEL_PAGE_SIZE);
+  if (nextEnd <= renderedChannelCount) return;
+
+  const chunkHtml = filteredChannels
+    .slice(renderedChannelCount, nextEnd)
+    .map(_buildChannelRowHtml)
+    .join('');
+  tbody.insertAdjacentHTML('beforeend', chunkHtml);
+  renderedChannelCount = nextEnd;
+
+  if (renderedChannelCount < filteredChannels.length) {
+    tbody.insertAdjacentHTML(
+      'beforeend',
+      `<tr id="channelLoadSentinel"><td colspan="4" class="table-empty-cell">Lade weitere Sender (${renderedChannelCount} / ${filteredChannels.length})…</td></tr>`
+    );
+    const nextSentinel = document.getElementById('channelLoadSentinel');
+    const wrapper = document.getElementById('channelsTableWrapper');
+    if (nextSentinel && wrapper && 'IntersectionObserver' in window) {
+      _disconnectChannelObserver();
+      channelObserver = new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) {
+          _appendChannelChunk();
+        }
+      }, { root: wrapper, rootMargin: '120px' });
+      channelObserver.observe(nextSentinel);
+    }
+  } else {
+    _disconnectChannelObserver();
+  }
+}
+
+/**
+ * Aktualisiert die aktive Sender-Zeile in O(1), statt 440+ DOM-Zeilen neu zu bauen.
+ */
+function updateActiveChannelRow(prevIdx, nextIdx) {
+  const tbody = document.getElementById('channelsTableBody');
+  if (!tbody) return;
+  if (prevIdx !== null && prevIdx !== undefined && prevIdx > 0) {
+    const oldRow = tbody.querySelector(`tr[data-prog-idx="${prevIdx}"]`);
+    if (oldRow) {
+      oldRow.classList.remove('channel-active');
+      const btn = oldRow.querySelector('button[data-action="play"]');
+      if (btn) {
+        btn.className = 'sm primary';
+        btn.textContent = 'Play';
+      }
+    }
+  }
+  if (nextIdx !== null && nextIdx !== undefined && nextIdx > 0) {
+    const newRow = tbody.querySelector(`tr[data-prog-idx="${nextIdx}"]`);
+    if (newRow) {
+      newRow.classList.add('channel-active');
+      const btn = newRow.querySelector('button[data-action="play"]');
+      if (btn) {
+        btn.className = 'sm success';
+        btn.textContent = 'Aktiv';
+      }
+    }
+  }
+}
+
 function renderChannels() {
   const inp = document.getElementById('channelSearch');
   const clearBtn = document.getElementById('channelSearchClear');
   const q = inp ? inp.value.toLowerCase().trim() : '';
   if (clearBtn) clearBtn.style.display = q ? 'block' : 'none';
 
+  _disconnectChannelObserver();
   const tbody = document.getElementById('channelsTableBody');
-  const filtered = currentChannels.filter(c => {
+  filteredChannels = currentChannels.filter(c => {
     if (currentFilter === 'tv' && c.is_radio) return false;
     if (currentFilter === 'radio' && !c.is_radio) return false;
     if (currentFilter === 'fta' && !c.fta) return false;
     if (currentFilter === 'enc' && c.fta) return false;
     if (q) {
-      const matchName = (c.name || '').toLowerCase().includes(q);
-      const matchLcn = String(c.lcn).includes(q);
-      const matchSid = String(c.service_id).includes(q);
-      const matchShow = (c.current_show || '').toLowerCase().includes(q);
-      return matchName || matchLcn || matchSid || matchShow;
+      return (c.name || '').toLowerCase().includes(q)
+        || String(c.lcn).includes(q)
+        || String(c.service_id).includes(q)
+        || (c.current_show || '').toLowerCase().includes(q);
     }
     return true;
   });
 
-  if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:24px;">Keine Sender gefunden.</td></tr>';
+  const countMeta = document.getElementById('channelVisibleCount');
+  if (countMeta) {
+    countMeta.textContent = currentChannels.length > 0
+      ? `${filteredChannels.length}/${currentChannels.length}`
+      : '';
+  }
+
+  tbody.innerHTML = '';
+  renderedChannelCount = 0;
+
+  if (filteredChannels.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="table-empty-cell">Keine Sender gefunden.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = filtered.map(c => {
-    const isPlaying = activeProgIdx === c.prog_idx;
-    const epgText = c.current_show
-      ? `▶ ${c.current_show}${c.current_time ? ' · ' + c.current_time : ''}`
-      : `SID ${c.service_id}`;
-    return `
-      <tr class="${isPlaying ? 'channel-active' : ''}" data-prog-idx="${c.prog_idx}">
-        <td class="ch-lcn">${escapeHtml(c.lcn || '-')}</td>
-        <td>
-          <div class="ch-name">${escapeHtml(c.name)}</div>
-          <div class="ch-epg" title="${escapeHtml(epgText)}">${escapeHtml(epgText)}</div>
-        </td>
-        <td><span class="tag ${c.is_radio ? 'radio' : 'tv'}">${c.is_radio ? 'Radio' : 'TV'}</span></td>
-        <td class="ch-freq">${escapeHtml(c.freq)} ${escapeHtml(c.pol)}</td>
-        <td><span class="tag ${c.fta ? 'fta' : 'enc'}">${c.fta ? 'FTA' : 'Pay-TV'}</span></td>
-        <td>
-          <button class="sm ${isPlaying ? 'success' : 'primary'}" data-action="play" data-prog-idx="${c.prog_idx}">${isPlaying ? 'Aktiv' : 'Play'}</button>
-        </td>
-      </tr>
-    `;
-  }).join('');
+  _appendChannelChunk();
 }
 
 async function loadInfo() {
@@ -491,14 +705,15 @@ function renderEpg() {
   const sids = Object.keys(cachedEpgData);
 
   if (sids.length === 0) {
-    grid.innerHTML = '<p class="empty-msg">Keine EPG-Daten im Speicher. Klicke auf "EPG vom Dongle laden".</p>';
+    grid.innerHTML = '<p class="empty-msg">Keine EPG-Daten im Speicher. Klicke auf "EPG laden".</p>';
     return;
   }
 
+  const chMap = new Map(currentChannels.map(c => [String(c.service_id), c]));
   const cards = [];
   for (const sid of sids) {
     const events = cachedEpgData[sid] || [];
-    const ch = currentChannels.find(c => String(c.service_id) === String(sid)) || { name: 'SID ' + sid };
+    const ch = chMap.get(String(sid)) || { name: 'SID ' + sid };
     const matchedEvents = q
       ? events.filter(ev =>
           (ch.name || '').toLowerCase().includes(q) ||
@@ -519,11 +734,11 @@ function renderEpg() {
           const timeRange = endTime ? `${ev.time}–${endTime}` : ev.time;
           return `
             <div class="epg-event-item ${idx === 0 ? 'is-first' : ''}">
-              <div style="min-width:0;">
+              <div class="epg-event-meta">
                 <div class="epg-time">${escapeHtml(dateFmt.display)} · ${escapeHtml(timeRange)} (${escapeHtml(ev.duration)})</div>
                 <div class="epg-title">${escapeHtml(ev.title)}</div>
               </div>
-              <button class="secondary sm"
+              <button type="button" class="secondary sm"
                 data-epg-sid="${escapeHtml(sid)}"
                 data-epg-ch="${escapeHtml(ch.name)}"
                 data-epg-title="${escapeHtml(ev.title)}"
@@ -567,16 +782,15 @@ async function refreshEpg() {
 }
 
 function startPolling() {
-  if (!pollInterval) {
+  if (!pollTimerId) {
     pollStatus();
-    pollInterval = setInterval(pollStatus, 2500);
   }
 }
 
 function stopPolling() {
-  if (pollInterval) {
-    clearInterval(pollInterval);
-    pollInterval = null;
+  if (pollTimerId) {
+    clearTimeout(pollTimerId);
+    pollTimerId = null;
   }
 }
 
@@ -599,6 +813,29 @@ window.addEventListener('DOMContentLoaded', () => {
       if (ch) playChannel(ch.prog_idx, ch.name, ch.fta);
     });
   }
+
+  // Tastaturnavigation für Tabs (ArrowLeft / ArrowRight / Home / End)
+  const tablist = document.querySelector('nav.tabs[role="tablist"]');
+  if (tablist) {
+    tablist.addEventListener('keydown', (e) => {
+      const tabs = Array.from(tablist.querySelectorAll('.tab-btn[role="tab"]'));
+      const curIdx = tabs.indexOf(document.activeElement);
+      if (curIdx === -1) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        const nextTab = tabs[nextIdx];
+        const tabId = (nextTab.getAttribute('data-tab') || '').replace(/^tab-/, '');
+        if (tabId) switchTab(tabId);
+        nextTab.focus();
+      }
+    });
+  }
+
   loadChannels();
   startPolling();
 });

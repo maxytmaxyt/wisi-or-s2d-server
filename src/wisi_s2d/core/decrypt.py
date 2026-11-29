@@ -128,6 +128,9 @@ def descramble_ts_block(block: bytes, key: bytes | None = None) -> bytes:
         active_key = DEFAULT_TS_KEY if key is None else key
         decryptor = _get_decryptor(active_key)
 
+    enc_slices: list[tuple[int, int]] = []
+    enc_parts: list[bytes] = []
+
     for i in range(n_pkts):
         off = i * protocol.TS_PKT_SIZE
         if buf[off] != protocol.TS_SYNC:
@@ -144,11 +147,18 @@ def descramble_ts_block(block: bytes, key: bytes | None = None) -> bytes:
                 pay_len = 184 - adapt_len
                 enc_len = (pay_len // 16) * 16
                 if enc_len > 0:
-                    buf[pay_off : pay_off + enc_len] = decryptor.update(
-                        bytes(buf[pay_off : pay_off + enc_len])
-                    )
+                    enc_slices.append((pay_off, enc_len))
+                    enc_parts.append(bytes(buf[pay_off : pay_off + enc_len]))
         else:
             buf[off + 3] = b3 & 0x3F
+
+    if enc_parts:
+        # AES-128-ECB ist blockunabhängig: ein einziger Batch-Aufruf ersetzt bis zu 256 FFI-Calls.
+        decrypted_all = decryptor.update(b"".join(enc_parts))
+        pos = 0
+        for pay_off, enc_len in enc_slices:
+            buf[pay_off : pay_off + enc_len] = decrypted_all[pos : pos + enc_len]
+            pos += enc_len
     return bytes(buf)
 
 
