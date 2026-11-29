@@ -168,17 +168,20 @@ wisi --pcap capture.pcap
 
 ## 24/7-Betrieb
 
-Für Dauerbetrieb (z. B. Raspberry Pi oder Mini-PC) als `systemd`-Dienst einrichten:
+Für Dauerbetrieb (z. B. Dell Wyse 3040 / Mini-PC mit Debian 12/13 oder Raspberry Pi) als `systemd`-Dienst inkl. Dual-LAN-Setup (Mainboard-LAN zum Dongle, USB-LAN für Heimnetz/Internet & Web-UI):
 
 ```bash
-# Raspberry Pi / Linux:
+# Vollautomatisch per Einzeiler (klont das Repo nach ~/wisi-s2d-client und richtet alles ein):
+curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-s2d-client/main/setup.sh | bash
+
+# Oder klassisch lokal (z. B. Raspberry Pi):
 chmod +x scripts/setup_raspberry_pi.sh
 ./scripts/setup_raspberry_pi.sh
 ```
 
 Danach läuft der Dienst automatisch beim Hochfahren. Alternativ unter Windows: [`scripts/start_windows_service.bat`](scripts/start_windows_service.bat) ausführen.
 
-**Empfehlung:** Dongle per USB-C Datenkabel direkt an den Server anschließen (zusätzlich zum 12V-Netzteil). Der Server verbindet sich per LAN oder schnellem WLAN mit dem Heimnetz – so entfällt der ältere Wi-Fi-4-Chip des Dongles.
+**Empfehlung:** Dongle per LAN-Kabel direkt an den Mini-PC anschließen (mit eigenem DHCP `10.42.0.1/24` über `setup.sh`) und das Heimnetz über den USB-LAN-Adapter oder WLAN verbinden.
 
 ---
 
