@@ -22,8 +22,8 @@ Dieser Ordner enthält ältere Analysen und frühe Implementierungsversuche, die
 
 Für aktuelle und verifizierte Informationen:
 
-- **[`../DETAILS.md`](../DETAILS.md)** – technische Referenz
-- **[`../stream.md`](../stream.md)** – Streaming-Ablauf
-- **[`../PROTOCOL.md`](../PROTOCOL.md)** – APIX-Befehlsreferenz
+- **[`../docs/DETAILS.md`](../docs/DETAILS.md)** – technische Referenz
+- **[`../docs/stream.md`](../docs/stream.md)** – Streaming-Ablauf
+- **[`../docs/PROTOCOL.md`](../docs/PROTOCOL.md)** – APIX-Befehlsreferenz
 - **[`../../src/`](../../src/)** – aktueller Quellcode
 - **[`../../tests/`](../../tests/)** – Test-Suite

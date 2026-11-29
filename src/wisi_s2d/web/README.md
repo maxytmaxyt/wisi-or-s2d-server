@@ -1,0 +1,23 @@
+# src/wisi_s2d/web/ – Web Control Center & Virtueller Dongle-Proxy
+
+Starlette-Backend für Web-Dashboard, Multi-Client-HTTP-Streaming, Aufnahmen, Timer, Tuner-Scan und App-Proxy.
+
+## Module
+
+| Datei | Verantwortlichkeit |
+|---|---|
+| [`app.py`](app.py) | Starlette-App, Lifespan-Shutdown, Auto-Connect & Subpage-/API-Routing |
+| [`pages.py`](pages.py) | Modulares HTML-Templating für `/`, `/epg`, `/tuner`, `/recordings`, `/system` |
+| [`dongle_proxy.py`](dongle_proxy.py) | `DongleProxyServer` – Virtueller WISI Dongle auf TCP `8802` / UDP `8800` (0-%-CPU-App-Entlastung) |
+| [`state.py`](state.py) | Gemeinsame `DongleManager`-Instanz & `STATIC_DIR` |
+| [`streamer.py`](streamer.py) | `DongleManager` – zentrale Steuerung, Signal-Monitor & 24/7-Auto-Reconnect |
+| [`stream_engine.py`](stream_engine.py) | `StreamEngine` – UDP-Verteilung, Codec-Cache & begrenzter Timeshift-Puffer (256 MB) |
+| [`transcoder.py`](transcoder.py) | `smart_stream_generator()` – PMT-basiertes Remuxing/VA-API-Deinterlacing + CPU-Fallback |
+| [`channels_mgr.py`](channels_mgr.py) | `ChannelManager` – Kanalliste, Live-EPG-Fenster (`epg.json`) & Server-Favoriten (`favorites.json`) |
+| [`scheduler.py`](scheduler.py) | `RecordingScheduler` – Aufnahmen, Timer-Konfliktprüfung & `.ts`→`.mp4` |
+| [`scanner.py`](scanner.py) | `TunerScanner` – Transponder-Tuning & Hintergrund-Sendersuchlauf |
+| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` – M3U-Export |
+| [`log_buffer.py`](log_buffer.py) | `RingLogHandler` – In-Memory-Logpuffer für `/api/logs` |
+| [`api_stream.py`](api_stream.py) | REST: Status, Verbindung, Discovery, Info, Kanäle, EPG, Stream, Favoriten, Logs |
+| [`api_record.py`](api_record.py) | REST: Aufnahmen, Timer, Timeshift-Save, Tuner & Suchlauf |
+| [`static/`](static/) | Modulare Frontend-Unterseiten, Styles & Skripte ([`static/README.md`](static/README.md)) |

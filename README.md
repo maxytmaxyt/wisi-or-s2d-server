@@ -1,68 +1,45 @@
-# WISI OR S2D – DVB-over-IP Client & Web Control Center
+# WISI OR S2D – DVB-over-IP Client, Virtueller Dongle & Web Control Center
 
-Offener Python-Client und modernes Web-Dashboard für den **WISI OR S2D** DVB-S2-Satelliten-Dongle (baugleich mit **Schwaiger DSRD0100** / TiViCon TC711CXD) – ohne App-Zwang.
+Offener Python-Client, **Virtueller Dongle-Proxy** und modulares **Web Control Center** für den **WISI OR S2D** DVB-S2-Satelliten-Dongle (baugleich mit **Schwaiger DSRD0100** / **TiViCon TC711CXD**).
 
 ## Highlights
 
-- **Live-TV & Radio im Browser** – HTML5-Player (MSE / HLS / MPEG-TS) inkl. Hardware-Transkodierung (**Intel VA-API** + CPU-Fallback)
-- **Multi-Client & VLC** – gleichzeitiges Streaming und M3U-Playlist (`/playlist.m3u`)
-- **Aufnahmen, Timer & Timeshift** – programmierbare Aufnahmen, Pause/Spulen und `.ts`→`.mp4`-Konvertierung
-- **EPG, Sendersuchlauf & Signal** – Programmführer, DVB-S2-Scan und Live-AGC/SNR-Werte
-- **Automatische AES-128-ECB-Entschlüsselung** – entschlüsselt den Dongle-Stream transparent im Hintergrund
+- **Virtueller Dongle-Proxy (TCP `:8802` / UDP `:8800`):** Gibt sich im Heimnetz für die offizielle **TV2Smart / WISI OR S2D App** als echter Dongle aus. Rohe AES-128-ECB-TS-Blöcke werden direkt an die App durchgereicht, sodass Entschlüsselung und Video-Decodierung mit **0 % CPU-/Transcoding-Last** auf dem Smartphone/Tablet/TV laufen.
+- **Modulare Web-UI mit 5 Unterseiten:** Live TV (`/`), EPG (`/epg`), Tuner (`/tuner`), Aufnahmen & Timer (`/recordings`), System & Live-Logs (`/system`) – mit PMT-Smart-Transcoding (**Intel VA-API** + CPU-Fallback), 0-ms-Codec-Cache, Timeshift, Favoriten und Timer-Konfliktschutz.
+- **Multi-Client & VLC:** Gleichzeitiges HTTP-Streaming und M3U-Playlist (`/playlist.m3u`).
+- **24/7-Betrieb:** Auto-Reconnect, Keep-Alive-Watchdog, begrenzter Timeshift-Puffer und sauberes Shutdown-Handling.
 
 ---
 
 ## Schnell-Setup (Debian 12/13, Mini-PC / 24/7-Betrieb)
 
-Richtet Systempakete, `.venv`, **Dual-LAN** (Mainboard-LAN direkt zum Dongle per DHCP `10.42.0.1/24` + USB-LAN/WLAN fürs Heimnetz), Firewall-Freigabe (`8888/tcp`) und den 24/7-Hintergrunddienst (`wisi-server`) automatisch ein:
+Richtet Systempakete, `.venv`, **Dual-LAN** (Mainboard-LAN direkt zum Dongle per DHCP `10.42.0.1/24` + USB-LAN/WLAN fürs Heimnetz) und den systemd-Dienst (`wisi-server`) automatisch ein:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maxytmaxyt/wisi-or-s2d-server/main/setup.sh | bash
 ```
 
-*(Ohne Rückfragen mit Standardwerten: `... | bash -s -- -y`)*
+*(Ohne Rückfragen: `... | bash -s -- -y`)*
 
-Danach ist die Oberfläche im gesamten Heimnetz erreichbar unter:
+Im Heimnetz erreichbar unter:
 - **Web-Dashboard:** `http://<Mini-PC-IP>:8888`
-- **VLC / IPTV Playlist:** `http://<Mini-PC-IP>:8888/playlist.m3u`
-
-<details>
-<summary>Alternative Installation (lokal / Raspberry Pi / Windows)</summary>
-
-```bash
-# Linux / macOS manuell (Python 3.10+)
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-wisi --ui
-```
-
-- **Raspberry Pi:** [`scripts/setup_raspberry_pi.sh`](scripts/setup_raspberry_pi.sh)
-- **Windows:** [`scripts/start_windows_service.bat`](scripts/start_windows_service.bat)
-
-</details>
+- **M3U-Playlist:** `http://<Mini-PC-IP>:8888/playlist.m3u`
+- **App / Virtueller Dongle:** `<Mini-PC-IP>:8802` (TCP) & `:8800` (UDP)
 
 ---
 
-## Wichtigste Befehle
+## Wichtigste Befehle & Verzeichnisstruktur
 
 ```bash
-wisi --ui                        # Web-Oberfläche starten (Port 8888)
+wisi --ui                        # Web-Oberfläche + Virtueller Dongle-Proxy
+wisi --ui --no-dongle-proxy      # Nur Web-Oberfläche (ohne TCP 8802 / UDP 8800 Proxy)
 wisi --discover                  # Dongle im Netzwerk suchen
 wisi --channels                  # Kanalliste anzeigen
-wisi --stream --pat-idx 4 --duration 60 --output aufnahme.ts --decrypt
+pytest tests/ -v                 # 51 Unit- & Integrationstests
 ```
 
-Alle Optionen zeigt `wisi --help`.
-
----
-
-## Tests & Weiterführende Doku
-
-```bash
-pytest tests/ -v
-```
-
-- **Architektur, Hardware & Firmware-Analyse:** [`research/docs/SUMMARY.md`](research/docs/SUMMARY.md)
-- **Protokoll & APIX-Opcodes:** [`research/docs/PROTOCOL.md`](research/docs/PROTOCOL.md) · [`research/docs/DETAILS.md`](research/docs/DETAILS.md)
-- **Cloud- & Firmware-Extraktion:** [`research/docs/firmware_extraction_methods.md`](research/docs/firmware_extraction_methods.md)
+- [`src/`](src/) – Python-Paket [`wisi_s2d`](src/wisi_s2d/) (`protocol/`, `core/`, `cli/`, `web/`, `tools/`)
+- [`setup/`](setup/) – Modulare Installations- & Netzwerk-Skripte (`setup.sh` → `setup/main.sh`)
+- [`scripts/`](scripts/) – Plattform-Helfer (Raspberry Pi, Windows, systemd-Unit, Dongle-Finder)
+- [`tests/`](tests/) – Test-Suite (51 Tests)
+- [`research/`](research/) – Reverse-Engineering-Dokumentation (`PROTOCOL.md`, `DETAILS.md`, `stream.md`, `apk_reverse_engineering.md`)

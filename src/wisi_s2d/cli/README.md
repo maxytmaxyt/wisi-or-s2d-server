@@ -1,42 +1,24 @@
 # src/wisi_s2d/cli/ – CLI-Einstiegspunkte
 
-Dieses Paket enthält alle CLI-Subkommandos. Haupteinstieg ist `main.py`.
+Dieses Paket enthält alle CLI-Subkommandos. Haupteinstieg ist [`main.py`](main.py).
 
 ## Dateien
 
 | Datei | Beschreibung |
 |---|---|
-| `main.py` | Haupt-CLI – verarbeitet Argumente und delegiert an die Submodule |
-| `client.py` | Stream-Client (`--stream`, `--decrypt`), Re-Exporte für Rückwärtskompatibilität |
-| `ui.py` | Starter für die Web-Oberfläche (`wisi --ui`, `wisi-ui`) |
-| `channels.py` | Kanalliste abrufen und tabellarisch ausgeben (`--channels`) |
-| `decrypt.py` | Gespeicherte `.ts`-Streamdateien entschlüsseln (`--decrypt-ts` oder direkt als Skript) |
-| `common.py` | `load_services()`-Helfer – lädt die Senderliste für andere Submodule |
-| `discovery.py` | Experimentelle UDP-Gerätesuche (`--discover`) |
-| `epg.py` | EPG-Daten (`0xF6/0x30+0x31`) als JSON exportieren (`--epg`) |
-| `menu.py` | Schlanker Kompatibilitäts-Wrapper auf `tools.menu` und `client` |
-| `pcap.py` | PCAP-Datei analysieren (`--pcap`) |
-| `probe.py` | Einzelnen unbekannten Opcode testen (`--probe-opcode`) |
+| [`main.py`](main.py) | Haupt-CLI (`wisi`) – verarbeitet Argumente und delegiert an Submodule |
+| [`ui.py`](ui.py) | Starter für Web-UI & Virtuellen Dongle-Proxy (`wisi --ui`, `wisi-ui`, inkl. `--auto-connect`, `--no-dongle-proxy`) |
+| [`client.py`](client.py) | Stream-Client (`--stream`, `--decrypt`) |
+| [`channels.py`](channels.py) | Kanalliste abrufen und tabellarisch ausgeben (`--channels`) |
+| [`decrypt.py`](decrypt.py) | Gespeicherte `.ts`-Streamdateien entschlüsseln (`--decrypt-ts`) |
+| [`common.py`](common.py) | `load_services()`-Helfer |
+| [`discovery.py`](discovery.py) | `discover_dongles()` via DHCP-Leases & TCP-8802-Probe (überspringt lokale Host-IPs) |
+| [`epg.py`](epg.py) | EPG-Daten (`0xF6/0x30+0x31`) als JSON exportieren (inkl. MJD-Datum & `&`-Sanitizing) |
+| [`menu.py`](menu.py) | Kompatibilitäts-Wrapper auf `tools.menu` |
+| [`pcap.py`](pcap.py) | PCAP-Analyse (`--pcap`) |
+| [`probe.py`](probe.py) | APIX-Opcode-Test (`--probe-opcode`) |
 
-## Ausführen
+## Einstiegspunkte (`pyproject.toml`)
 
-```bash
-# Gesamtübersicht:
-python src/wisi_s2d/cli/main.py --help
-
-# Web-Oberfläche:
-python src/wisi_s2d/cli/main.py --ui
-# oder:
-python src/wisi_s2d/cli/ui.py
-
-# Eigenständiges Entschlüsselungs-Skript:
-python src/wisi_s2d/cli/decrypt.py stream.ts
-```
-
-## Einstiegspunkte (pyproject.toml)
-
-```toml
-[project.scripts]
-wisi = "wisi_s2d.cli.main:main"
-wisi-ui = "wisi_s2d.cli.ui:main"
-```
+- `wisi = "wisi_s2d.cli.main:main"`
+- `wisi-ui = "wisi_s2d.cli.ui:main"`

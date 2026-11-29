@@ -6,16 +6,17 @@ Dokumentation, Analysematerial und verifizierte Erkenntnisse zum WISI OR S2D DVB
 
 | Pfad | Inhalt |
 |---|---|
-| [`docs/`](docs/) | Markdown-Dokumentation (`DETAILS.md`, `PROTOCOL.md`, `stream.md`, `pcap_analysis.md`, `AGENTS.md`, `SUMMARY.md`, APK-/Firmware-Analysen) |
-| [`scripts/`](scripts/) | Analyse-Skripte (`find_*.py`, `parse_*.py`, `inspect_*.py`, …) – Arbeitsartefakte, nicht Teil des Clients |
-| [`assets/`](assets/) | Binärartefakte: PCAPs, APK, Quellcode-ZIP |
-| [`archive/`](archive/) | Veraltete Dokumente, Legacy-Prototypen und Rohberichte |
+| [`docs/`](docs/) | Markdown-Dokumentation (`DETAILS.md`, `PROTOCOL.md`, `stream.md`, `pcap_analysis.md`, `AGENTS.md`, `SUMMARY.md`, APK-/Firmware-Analysen inkl. [`docs/README.md`](docs/README.md)) |
+| [`scripts/`](scripts/) | Analyse-Skripte (`find_*.py`, `parse_*.py`, `inspect_*.py`, …) – Arbeitsartefakte, nicht Teil des Clients ([`scripts/README.md`](scripts/README.md)) |
+| [`assets/`](assets/) | Binärartefakte: PCAPs, APK, Quellcode-ZIP (LFS/lokal) |
+| [`archive/`](archive/) | Veraltete Dokumente, Legacy-Prototypen und Rohberichte ([`archive/README.md`](archive/README.md)) |
 
 ## Maßgebliche Dokumente
 
 - **[`docs/DETAILS.md`](docs/DETAILS.md)** – Protokoll, Hardware, Opcodes, Link-Verschlüsselung – zuerst lesen
 - **[`docs/stream.md`](docs/stream.md)** – Streaming-Ablauf Schritt für Schritt A–Z
 - **[`docs/PROTOCOL.md`](docs/PROTOCOL.md)** – APIX-Befehlsreferenz (alle Opcodes)
+- **[`docs/apk_reverse_engineering.md`](docs/apk_reverse_engineering.md)** – TV2Smart-APK-Analyse (inkl. `SubnetDevices`/`PortScan(8802)`-Discovery, ephemerem UDP-Quellport, Heartbeat & Live-LAN-Funden)
 
 ## Mitschnitte (PCAPs)
 

@@ -241,3 +241,27 @@ Im gesamten Paket `com.crenova.tv.dongle.dvb.sdk.messages` existieren exakt fün
 | Alle APK-Requests sind 66 Byte lang | Falsch für den eingebetteten generischen Builder: er erzeugt 31-Byte-USBC-Requests. |
 | `...ByProgIdxAndPid` liefert Program-Index plus Video- und Audio-PID | In diesem SDK hat die Methode zwei Integer-Parameter insgesamt: Program-Index und einen PID-Wert. |
 | Die App enthält `libtivicon_dvb.so` und `libstream_decoder.so` | Diese Bibliotheken fehlen im hochgeladenen XAPK. |
+
+## Verifizierte Netzwerk-Erkennung, UDP-Port-Verhalten & Live-LAN-Funde (November 2026)
+
+Durch erneute DEX-Analyse (`classes2.dex`, `classes3.dex` des XAPK `TV2Smart_3.M20260803.0-rev-a14aeb377_APKPure.xapk`) sowie Live-Debugging gegen die echte Hardware (`10.42.0.189` am Dell Wyse 3040) wurden folgende Punkte eindeutig nachgewiesen:
+
+### 1. Netzwerk-Dongle-Erkennung (`DongleCheckActivity` + `SubnetDevices`)
+- Entgegen früherer Archiv-Notizen (`TV2S` UDP-Broadcast `0x54563253`) sucht die App Netzwerk-Dongles über **`com.stealthcopter.networktools.SubnetDevices.fromLocalAddress()`** (ARP-/Ping-Scan im `/24`-Subnetz) und prüft jedes gefundene Gerät in `DongleCheckActivity::checkNetworkDeviceIsNetworkDongle`:
+  - **`PortScan.onAddress(ip).setMethodTCP().setPort(8802).setTimeOutMillis(3000)`** (`"Found dongle on IP = ..."`)
+  - sowie optional MAC-Präfix **`00:25:ff`** (`"Found dongle base on MAC Address on IP = ..."`).
+- **Praktische Folge:** Ein Proxy/Emulator auf einem Linux-Server (z. B. `DongleProxyServer` auf TCP `8802` & UDP `8800`) wird von der offiziellen App im Heimnetz automatisch als WISI-Dongle erkannt – ohne MAC-Spoofing.
+
+### 2. Ephemerer UDP-Quellport im `DongleCommunicationManager` (`classes2.dex`)
+- Alle `DatagramSocket.<init>`-Aufrufe im `DongleCommunicationManager` nutzen die parameterlose Signatur `()V` (`new DatagramSocket()`). Die App bindet also **nicht** fest auf lokalen UDP-Port `8800`, sondern sendet `0xF9/0x02`, `0xF9/0x01` und `0xF9/0x0A` von einem ephemeren Quellport an Zielport `8800` – und der Dongle antwortet an genau diesen Quellport.
+- Zudem schreibt `0xFA/0x08` (Phase-3 Info) in `r[8..11]` die Dongle-IP und in `r[12..15]` die Client-IP; ein transparenter Proxy passt diese beiden IPv4-Felder auf seine eigene LAN-Schnittstelle an.
+
+### 3. App-Heartbeat (`NetworkDongleConnectionService`)
+- `NetworkDongleConnectionService` pollt periodisch `CrenovaDongleInit.getNetworkDongleConnectInfo()` und parst das Status-XML (`<connectionInfo><connection status="connected" tunerType="..." chipId="..." .../></connectionInfo>`).
+- `DongleCommunicationManager.e1` konfiguriert den TCP-8802-Socket mit `SO_KEEPALIVE`, `TCP_NODELAY`, `SO_REUSEADDR` und `3000 ms` Timeout.
+
+### 4. Live-Hardware-Beobachtungen über LAN (`10.42.0.189`)
+- **Signalwerte (`0xF6/0x02`):** `r[3]` (AGC) und `r[4]` (SNR) liegen bereits direkt als Prozentwerte `0..100` vor (nicht `0..255`). Nach `0xF6/0x03` bleibt `r[2]` teils `0x00` trotz aktivem Signal (`locked = bool(r[2] & 0x01) or quality > 0`).
+- **UDP-Blocksequenz (`0xF9/0x01`):** Im LAN-Betrieb liefert der Dongle teils 48.205-B-Blöcke ohne `"EXTRACSW"`-Signatur mit dauerhaft `seq = 0x00` in `[48128 + 12]`; `ts_sync.align_ts_packets()` prüft in diesem Fall per Payload-Vergleich statt Sequenznummern.
+- **EPG-XML (`0xF6/0x31`):** Enthält teils 5-stellige DVB-MJD-Datumswerte sowie unescaped `&`-Zeichen in Sendungstiteln.
+
