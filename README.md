@@ -44,5 +44,6 @@ pytest tests/ -v                 # 52 Unit- & Integrationstests
 - [`src/`](src/) – Python-Paket [`wisi_s2d`](src/wisi_s2d/) (`protocol/`, `core/`, `cli/`, `web/`, `tools/`)
 - [`setup/`](setup/) – Modulare Installations- & Netzwerk-Skripte (`setup.sh` → `setup/main.sh`)
 - [`scripts/`](scripts/) – Plattform-Helfer (Raspberry Pi, Windows, systemd-Unit, Dongle-Finder)
-- [`tests/`](tests/) – Test-Suite (51 Tests)
+- [`tests/`](tests/) – Test-Suite (52 Tests)
 - [`research/`](research/) – Reverse-Engineering-Dokumentation (`PROTOCOL.md`, `DETAILS.md`, `stream.md`, `apk_reverse_engineering.md`)
+- [`ROADMAP.md`](ROADMAP.md) – Geplante Features & Meilensteine (SAT>IP, Auto-Timer, EPG-Details, NAS/Jellyfin, CI+/SAC, USB-C)
