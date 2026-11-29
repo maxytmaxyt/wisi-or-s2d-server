@@ -150,6 +150,7 @@ async def lifespan(_app: Starlette):
     finally:
         _shutdown_event.set()
         log.info("Server wird beendet – trenne Dongle-Verbindung …")
+        await asyncio.to_thread(manager.stop_dongle_proxy)
         await asyncio.to_thread(manager.disconnect)
 
 
@@ -185,12 +186,17 @@ def run_ui(
     dongle_ip: str | None = None,
     open_browser: bool = True,
     auto_connect: bool = False,
+    dongle_proxy: bool = True,
 ) -> None:
     """Startet den Webserver und öffnet optional die Benutzeroberfläche im Browser."""
     import uvicorn
 
     if dongle_ip:
         manager.ip = dongle_ip
+
+    proxy_started = False
+    if dongle_proxy:
+        proxy_started = manager.start_dongle_proxy(bind_host=host)
 
     display_host = "localhost" if host in ("0.0.0.0", "") else host
     url = f"http://{display_host}:{port}"
@@ -199,6 +205,8 @@ def run_ui(
     print(f"  Lokale URL:        {url}")
     print(f"  Netzwerk-Bind:     http://{host}:{port}")
     print(f"  Dongle Standard-IP: {manager.ip}")
+    if proxy_started:
+        print("  App-Dongle-Proxy:  Aktiv (TCP :8802 / UDP :8800)")
     print("=" * 64 + "\n")
 
     if auto_connect:

@@ -87,6 +87,8 @@ class StreamEngine:
                 return True
 
             self.stop_stream()
+            if self.manager.dongle_proxy is not None:
+                self.manager.dongle_proxy.clear_active_stream()
 
             with self.timeshift_lock:
                 if self.timeshift_file:

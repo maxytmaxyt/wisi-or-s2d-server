@@ -18,6 +18,7 @@ from ..core.models import Channel, ServiceEntry
 from ..protocol import protocol
 from ..core.scan import fetch_dongle_info
 from .channels_mgr import ChannelManager
+from .dongle_proxy import DongleProxyServer
 from .playlist import generate_m3u_playlist
 from .scanner import TunerScanner
 from .scheduler import RECORDINGS_DIR, TIMERS_FILE, RecordingScheduler, TimerEntry
@@ -59,6 +60,38 @@ class DongleManager:
         self.scheduler = RecordingScheduler(self)
         self.scanner = TunerScanner(self)
         self.engine = StreamEngine(self)
+        self.dongle_proxy: DongleProxyServer | None = None
+
+    def start_dongle_proxy(self, bind_host: str = "0.0.0.0") -> bool:
+        """Startet den Virtuellen WISI-Dongle-Proxy (TCP 8802 / UDP 8800) für App-Clients."""
+        if self.dongle_proxy is None:
+            self.dongle_proxy = DongleProxyServer(self, bind_host=bind_host)
+        return self.dongle_proxy.start()
+
+    def stop_dongle_proxy(self) -> None:
+        """Stoppt den Virtuellen Dongle-Proxy sauber."""
+        if self.dongle_proxy is not None:
+            self.dongle_proxy.stop()
+
+    def get_dongle_proxy_status(self) -> dict[str, Any]:
+        """Liefert den aktuellen Status des Virtuellen Dongle-Proxys."""
+        if self.dongle_proxy is None:
+            return {
+                "enabled": False,
+                "running": False,
+                "tcp_port": protocol.TCP_PORT,
+                "udp_port": protocol.UDP_PORT,
+                "client_connected": False,
+                "client_ip": "",
+                "active_channel": "",
+                "prog_idx": 0,
+                "udp_blocks": 0,
+                "udp_bytes": 0,
+                "kbps": 0.0,
+                "streaming": False,
+                "last_error": "",
+            }
+        return self.dongle_proxy.get_status()
 
     # -------------------------------------------------------------------------
     # Delegierte Eigenschaften & Methoden (Kanäle & EPG)

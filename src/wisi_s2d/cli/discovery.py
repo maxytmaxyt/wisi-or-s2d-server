@@ -116,6 +116,9 @@ def discover_dongles(current_ip: str | None = None, timeout: float = 1.5) -> lis
     1. Sofortige Prüfung der aktuellen IP, DHCP-Leases und bekannter Standard-IPs (~100 ms).
     2. Paralleler Subnetz-Scan aller lokalen Schnittstellen (< 1 s).
     """
+    host_ips = _get_local_ipv4_addresses()
+    local_ips = {ip for ip in host_ips if ip} | {"127.0.0.1", "0.0.0.0"}
+
     prio_ips = [
         current_ip,
         *_get_dhcp_lease_ips(),
@@ -129,7 +132,7 @@ def discover_dongles(current_ip: str | None = None, timeout: float = 1.5) -> lis
     found: list[dict[str, object]] = []
 
     for ip in prio_ips:
-        if ip and ip not in checked:
+        if ip and ip not in checked and ip not in local_ips:
             checked.add(ip)
             res = probe_dongle_tcp(ip, timeout=0.3)
             if res:
@@ -139,7 +142,6 @@ def discover_dongles(current_ip: str | None = None, timeout: float = 1.5) -> lis
         return found
 
     candidates: list[str] = []
-    host_ips = _get_local_ipv4_addresses()
 
     subnets: set[str] = {"192.168.178"}
     for hip in host_ips:
@@ -151,7 +153,7 @@ def discover_dongles(current_ip: str | None = None, timeout: float = 1.5) -> lis
     for subnet in subnets:
         for i in range(1, 255):
             candidate = f"{subnet}.{i}"
-            if candidate not in checked:
+            if candidate not in checked and candidate not in local_ips:
                 candidates.append(candidate)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=64) as executor:

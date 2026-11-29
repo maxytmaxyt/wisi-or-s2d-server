@@ -438,6 +438,7 @@ class BugfixRegressionTests(unittest.TestCase):
                 dongle_ip="192.168.178.32",
                 open_browser=False,
                 auto_connect=True,
+                dongle_proxy=True,
             )
 
     def test_transcoder_vaapi_and_cpu_fallback(self) -> None:
@@ -774,6 +775,196 @@ class BugfixRegressionTests(unittest.TestCase):
         r_logs = asyncio.run(api_stream.api_logs(Request({"type": "http", "method": "GET", "path": "/api/logs", "headers": [], "query_string": b"limit=10"}, _recv_empty)))
         self.assertEqual(r_logs.status_code, 200)
         self.assertIn("lines", json.loads(r_logs.body.decode()))
+
+    def test_virtual_dongle_proxy_tcp_udp_and_recording_guard(self) -> None:
+        import socket
+        import struct
+        import threading
+        from unittest.mock import MagicMock
+        from wisi_s2d.cli.discovery import build_request as build_disc_req, parse_response as parse_disc_resp
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.protocol import protocol
+        from wisi_s2d.web.dongle_proxy import DongleProxyServer
+
+        # 1. Fake upstream physical dongle on loopback
+        fake_tcp_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        fake_tcp_srv.bind(("127.0.0.1", 0))
+        fake_tcp_srv.listen(2)
+        fake_udp_srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        fake_udp_srv.bind(("127.0.0.1", 0))
+        up_udp_port = fake_udp_srv.getsockname()[1]
+
+        upstream_stop = threading.Event()
+        received_opcodes: list[tuple[int, int]] = []
+        raw_encrypted_block = b"\x47\x80\x11\x90" + b"\xAB" * 48124 + b"EXTRACSW" + b"\x00" * 56 + b"USBS" + protocol.MAGIC_TAG + b"\x00" * 5
+
+        def _fake_dongle_tcp() -> None:
+            conn, _ = fake_tcp_srv.accept()
+            conn.settimeout(0.5)
+            try:
+                while not upstream_stop.is_set():
+                    try:
+                        hdr = conn.recv(31)
+                    except TimeoutError:
+                        continue
+                    if len(hdr) < 31:
+                        break
+                    dlen = struct.unpack_from(">I", hdr, 8)[0]
+                    flags = hdr[12]
+                    pref, op = hdr[15], hdr[20]
+                    received_opcodes.append((pref, op))
+                    if (flags & 0x80) == 0 and dlen > 0:
+                        conn.recv(dlen)
+                    usbs = b"USBS" + hdr[4:8] + b"\x00\x00\x00\x00\x00"
+                    if pref == 0xF6 and op == 0x16:
+                        body = bytes([0xF6, 0x16, 0x01]) + b"\x00" * (dlen - 3)
+                    elif pref == 0xFA and op == 0x08:
+                        body = bytearray(dlen)
+                        body[0:2] = b"\xFA\x08"
+                        body[8:12] = socket.inet_aton("10.42.0.189")
+                        body[12:16] = socket.inet_aton("10.42.0.1")
+                        body = bytes(body)
+                    elif pref == 0xF6 and op == 0x03:
+                        body = b"\xF6\x03\x01\x01"
+                    else:
+                        body = bytes([pref, op]).ljust(dlen, b"\x00")[:dlen] if (flags & 0x80) else b""
+                    conn.sendall(body + usbs)
+            finally:
+                conn.close()
+
+        def _fake_dongle_udp() -> None:
+            fake_udp_srv.settimeout(0.2)
+            while not upstream_stop.is_set():
+                try:
+                    pkt, addr = fake_udp_srv.recvfrom(4096)
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                if len(pkt) >= 31 and pkt[15] == 0xF9:
+                    if pkt[20] == 0x02:
+                        fake_udp_srv.sendto(b"USBS" + pkt[4:8] + b"\x00" * 5, addr)
+                    elif pkt[20] == 0x01:
+                        fake_udp_srv.sendto(raw_encrypted_block, addr)
+
+        t_tcp = threading.Thread(target=_fake_dongle_tcp, daemon=True)
+        t_udp = threading.Thread(target=_fake_dongle_udp, daemon=True)
+        t_tcp.start()
+        t_udp.start()
+
+        dm = DongleManager("127.0.0.1")
+        up_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        up_sock.connect(("127.0.0.1", fake_tcp_srv.getsockname()[1]))
+        dm.tcp_sock = up_sock
+        dm.stop_stream = MagicMock()  # type: ignore[method-assign]
+
+        proxy = DongleProxyServer(dm, bind_host="127.0.0.1", tcp_port=0, udp_port=0, upstream_udp_port=up_udp_port)
+        self.assertTrue(proxy.start())
+        try:
+            # A) PortScan zero-byte connect & immediate close must not break anything
+            scan_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            scan_sock.connect(("127.0.0.1", proxy.tcp_port))
+            scan_sock.close()
+
+            # B) App TCP session: 0xF6/0x16, 0xFA/0x08 IP rewrite, blocked 0xF6/0x40, 0xF6/0x03 tune
+            app_tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            app_tcp.connect(("127.0.0.1", proxy.tcp_port))
+
+            r16 = protocol.send_recv(app_tcp, protocol.cmd_16(), 12, "proxy-16")
+            self.assertEqual(r16[:3], b"\xF6\x16\x01")
+
+            r_fa8 = protocol.send_recv(app_tcp, protocol.cmd_dongle_info_phase3(), 480, "proxy-fa08")
+            self.assertEqual(socket.inet_ntoa(r_fa8[8:12]), "127.0.0.1")
+
+            # Blocked factory reset must NOT hit fake dongle
+            r_reset = protocol.send_recv(app_tcp, protocol.build_usbc(2, 0x80, 0xF6, 0x40), 2, "proxy-reset")
+            self.assertEqual(r_reset, b"\xF6\x40")
+            self.assertNotIn((0xF6, 0x40), received_opcodes)
+
+            # Tune stops active Web-UI stream
+            fake_thread = MagicMock()
+            fake_thread.is_alive.return_value = True
+            dm.engine.stream_thread = fake_thread
+            r_tune = protocol.send_recv(app_tcp, protocol.cmd_prepare(0x40B7008F), 4, "proxy-tune")
+            self.assertEqual(r_tune, b"\xF6\x03\x01\x01")
+            dm.stop_stream.assert_called_once()
+
+            # Active recording on channel A rejects tune to channel B without touching dongle
+            dm.scheduler.recording_active = True
+            dm.engine.active_service = ServiceEntry(pat_index=0, prog_idx=0x40B7008F, service_id=11110, name="ZDF HD")
+            before_cnt = len(received_opcodes)
+            r_tune_blocked = protocol.send_recv(app_tcp, protocol.cmd_prepare(0x40DE0110), 4, "proxy-rec-guard")
+            self.assertEqual(r_tune_blocked, b"\xF6\x03\x00\x00")
+            self.assertEqual(len(received_opcodes), before_cnt)
+            dm.scheduler.recording_active = False
+            dm.engine.stream_thread = None
+
+            # 0xF6/0x17(1) disconnect must not reach upstream dongle or close dm.tcp_sock
+            r_disc = protocol.send_recv(app_tcp, protocol.cmd_17_confirm(), 4, "proxy-disc")
+            self.assertEqual(r_disc, b"\xF6\x17\x00\x00")
+            self.assertIsNotNone(dm.tcp_sock)
+            app_tcp.close()
+
+            # C) App UDP relay: 0xF9/0x02 + 0xF9/0x01 delivers exact untouched raw encrypted bytes
+            app_udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            app_udp.settimeout(2.0)
+            app_udp.sendto(protocol.cmd_udp_init(), ("127.0.0.1", proxy.udp_port))
+            ack, _ = app_udp.recvfrom(4096)
+            self.assertEqual(ack[:4], b"USBS")
+
+            app_udp.sendto(protocol.cmd_udp_ts_block(first=True), ("127.0.0.1", proxy.udp_port))
+            block_rx, _ = app_udp.recvfrom(65535)
+            self.assertEqual(block_rx, raw_encrypted_block)
+            app_udp.close()
+
+            st = proxy.get_status()
+            self.assertTrue(st["running"])
+            self.assertEqual(st["udp_blocks"], 1)
+
+            # D) TV2S UDP discovery responder
+            disc_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            disc_sock.settimeout(2.0)
+            disc_sock.sendto(build_disc_req(42), ("127.0.0.1", proxy.tcp_port))
+            dresp, _ = disc_sock.recvfrom(4096)
+            parsed = parse_disc_resp(dresp)
+            self.assertIsNotNone(parsed)
+            assert parsed is not None
+            self.assertEqual(parsed["status"], "OK")
+            self.assertEqual(parsed["control_port"], proxy.tcp_port)
+            self.assertEqual(parsed["stream_port"], proxy.udp_port)
+            disc_sock.close()
+        finally:
+            proxy.stop()
+            upstream_stop.set()
+            up_sock.close()
+            fake_tcp_srv.close()
+            fake_udp_srv.close()
+
+    def test_status_includes_virtual_dongle_and_discovery_skips_local_ips(self) -> None:
+        import asyncio
+        from unittest.mock import patch
+        from starlette.requests import Request
+        from wisi_s2d.cli import discovery
+        from wisi_s2d.web import api_stream
+
+        async def _recv_empty() -> dict[str, object]:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        res = asyncio.run(api_stream.api_status(Request({"type": "http", "method": "GET", "path": "/api/status", "headers": [], "query_string": b""}, _recv_empty)))
+        body = json.loads(res.body.decode())
+        self.assertIn("virtual_dongle", body)
+        self.assertIn("tcp_port", body["virtual_dongle"])
+
+        probed: list[str] = []
+        with (
+            patch.object(discovery, "_get_local_ipv4_addresses", return_value=["192.168.178.191", "10.42.0.1"]),
+            patch.object(discovery, "_get_dhcp_lease_ips", return_value=["10.42.0.189"]),
+            patch.object(discovery, "probe_dongle_tcp", side_effect=lambda ip, timeout=0.3: (probed.append(ip), None)[1]),
+        ):
+            discovery.discover_dongles(current_ip="192.168.178.191")
+        self.assertNotIn("192.168.178.191", probed)
+        self.assertNotIn("10.42.0.1", probed)
+        self.assertIn("10.42.0.189", probed)
 
 
 if __name__ == "__main__":

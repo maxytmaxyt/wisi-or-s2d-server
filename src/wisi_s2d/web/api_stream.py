@@ -65,6 +65,7 @@ async def api_status(request: Request) -> JSONResponse:
         "channels_count": len(manager.channels),
         "epg_count": len(manager.epg_data),
         "favorites_count": len(manager.ch_mgr.favorites),
+        "virtual_dongle": manager.get_dongle_proxy_status(),
     })
 
 
@@ -95,7 +96,11 @@ async def api_discover(request: Request) -> JSONResponse:
 async def api_info(request: Request) -> JSONResponse:
     """Liefert Hardware-, Firmware- und Session-Informationen."""
     info = await asyncio.to_thread(manager.get_dongle_info)
-    return JSONResponse({"success": True, "info": info})
+    return JSONResponse({
+        "success": True,
+        "info": info,
+        "virtual_dongle": manager.get_dongle_proxy_status(),
+    })
 
 
 async def api_channels(request: Request) -> JSONResponse:

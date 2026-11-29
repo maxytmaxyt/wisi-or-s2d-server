@@ -29,6 +29,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Beim Start automatisch nach dem Dongle suchen und verbinden",
     )
+    parser.add_argument(
+        "--no-dongle-proxy",
+        action="store_true",
+        help="Virtuellen Dongle-Proxy (TCP 8802 / UDP 8800 für TV2Smart/WISI App) deaktivieren",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -38,6 +43,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             dongle_ip=args.ip,
             open_browser=not args.no_browser,
             auto_connect=args.auto_connect,
+            dongle_proxy=not args.no_dongle_proxy,
         )
         return 0
     except (KeyboardInterrupt, SystemExit):

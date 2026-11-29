@@ -231,6 +231,38 @@ async function pollStatus() {
       _setTextCached('tabCountEpg', String(data.epg_count));
     }
 
+    // Virtual Dongle Proxy Badge (App-Entlastung)
+    const vd = data.virtual_dongle;
+    const proxyBadge = document.getElementById('proxyBadge');
+    if (proxyBadge) {
+      let vdText = '';
+      let vdClass = 'badge';
+      if (vd && vd.running) {
+        if (vd.streaming && vd.client_ip) {
+          const chLbl = vd.active_channel ? `${vd.active_channel} · ` : '';
+          vdText = `App-Stream: ${chLbl}${vd.client_ip} (${Math.round(vd.kbps || 0)} KB/s)`;
+          vdClass = 'badge connected';
+        } else if (vd.client_connected && vd.client_ip) {
+          vdText = `App verbunden (${vd.client_ip})`;
+          vdClass = 'badge connected';
+        } else {
+          vdText = `App-Proxy :${vd.tcp_port || 8802}`;
+          vdClass = 'badge';
+        }
+      }
+      const vdKey = `${vdClass}:${vdText}`;
+      if (_uiCache._vdKey !== vdKey) {
+        _uiCache._vdKey = vdKey;
+        if (vdText) {
+          proxyBadge.style.display = 'inline-flex';
+          proxyBadge.className = vdClass;
+          proxyBadge.textContent = vdText;
+        } else {
+          proxyBadge.style.display = 'none';
+        }
+      }
+    }
+
     if (data.system && typeof data.system.disk_free_mb === 'number') {
       const freeMb = data.system.disk_free_mb;
       const freeLabel = freeMb >= 1024
@@ -650,14 +682,19 @@ async function loadInfo() {
     const res = await fetch('/api/info');
     const data = await res.json();
     const info = data.info || {};
+    const vd = data.virtual_dongle || {};
     const val = (v) => (v !== undefined && v !== null && v !== '' ? escapeHtml(v) : '-');
     const hw = (info.hw_version_str !== undefined && info.hw_version_str !== '') ? info.hw_version_str : info.hw_version;
     const sw = (info.sw_version_str !== undefined && info.sw_version_str !== '') ? info.sw_version_str : info.sw_version;
     const ldr = (info.loader_version_str !== undefined && info.loader_version_str !== '') ? info.loader_version_str : info.loader_version;
+    const vdState = vd.running
+      ? `Aktiv (TCP :${vd.tcp_port || 8802} / UDP :${vd.udp_port || 8800})${vd.client_ip ? ' · App: ' + vd.client_ip : ''}`
+      : (vd.last_error ? `Fehler: ${vd.last_error}` : 'Deaktiviert');
 
     const specs = [
       { label: 'Modellname', value: val(info.model_name) },
       { label: 'Tuner-Typ', value: `${val(info.tuner_name || 'DVB-S2')} (${val(info.tuner_type)})` },
+      { label: 'Virtueller App-Dongle', value: escapeHtml(vdState) },
       { label: 'SVN-Revision', value: val(info.svn_revision), mono: true },
       { label: 'Hardware-Version', value: val(hw), mono: true },
       { label: 'Software-Version', value: val(sw), mono: true },

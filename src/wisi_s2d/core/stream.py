@@ -75,7 +75,12 @@ def stream(
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
-    udp.bind(("", protocol.UDP_PORT))
+    try:
+        udp.bind(("", protocol.UDP_PORT))
+    except OSError:
+        # Wenn der Virtuelle Dongle-Proxy Port 8800 für App-Clients belegt,
+        # nutzt stream() einen freien lokalen Port (Dongle antwortet an Quell-Port).
+        udp.bind(("", 0))
     udp.settimeout(UDP_PULL_INTVL)
 
     ts_bytes = 0
