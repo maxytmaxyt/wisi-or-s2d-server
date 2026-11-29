@@ -302,6 +302,19 @@ class RecordingScheduler:
         if not title:
             title = f"{ch_name} Sendung"
 
+        with self.timers_lock:
+            new_end = start_time + duration_minutes * 60
+            for existing in self.timers:
+                if existing.status not in ("scheduled", "recording"):
+                    continue
+                ex_end = existing.start_time + existing.duration_minutes * 60
+                if start_time < ex_end and new_end > existing.start_time:
+                    return (
+                        False,
+                        f"Zeitkonflikt mit Timer '{existing.title}' ({existing.channel_name}, {existing.to_dict()['start_str']}) – nur 1 Tuner verfügbar.",
+                        None,
+                    )
+
         timer_id = str(uuid.uuid4())[:8]
         entry = TimerEntry(
             id=timer_id,

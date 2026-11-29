@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import struct
 import sys
 import threading
@@ -65,7 +66,15 @@ def _fetch_epg_for_service(
         return []
     try:
         text = xml_bytes[start:].rstrip(b"\x00").decode("utf-8", errors="replace")
-        root = ET.fromstring(text)
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            sanitized = re.sub(
+                r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)",
+                "&amp;",
+                text,
+            )
+            root = ET.fromstring(sanitized)
     except ET.ParseError:
         return []
 

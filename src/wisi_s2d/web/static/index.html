@@ -106,6 +106,9 @@
                   <span id="playerPipelineBadge" class="tag neutral" style="display:none;"></span>
                 </div>
                 <div id="playerNowPlaying" class="player-now-playing">Kein aktiver Stream</div>
+                <div id="playerEpgProgressWrap" class="player-epg-progress-wrap" style="display:none;">
+                  <div id="playerEpgProgressBar" class="player-epg-progress-bar"></div>
+                </div>
               </div>
               <select id="streamModeSelect" class="stream-mode-select" aria-label="Stream-Modus" onchange="onStreamModeChange()">
                 <option value="auto" selected>Modus: Auto</option>
@@ -146,10 +149,14 @@
             </div>
 
             <div class="player-actions">
+              <button type="button" class="secondary sm" onclick="zapChannel(-1)" title="Vorheriger Sender (↑)">◀ Zurück</button>
+              <button type="button" class="secondary sm" onclick="zapChannel(1)" title="Nächster Sender (↓)">Vor ▶</button>
               <button type="button" class="secondary sm" onclick="stopStream()">Stopp</button>
               <button type="button" id="btnRecPlayer" class="secondary sm" onclick="toggleRecording()">Aufnahme</button>
+              <button type="button" class="secondary sm" onclick="togglePip()" title="Bild-in-Bild">PiP</button>
+              <button type="button" class="secondary sm" onclick="toggleFullscreen()" title="Vollbild (F)">Vollbild</button>
               <button type="button" class="secondary sm" onclick="copyStreamUrl()">URL kopieren</button>
-              <button type="button" class="secondary sm" onclick="openInVlc()">In VLC öffnen</button>
+              <button type="button" class="secondary sm" onclick="openInVlc()">VLC</button>
             </div>
           </div>
         </div>
@@ -163,6 +170,7 @@
               </div>
               <div class="filter-pills" role="group" aria-label="Senderfilter">
                 <button type="button" class="filter-pill active" data-filter="all" onclick="setFilter('all', this)">Alle</button>
+                <button type="button" class="filter-pill" data-filter="fav" onclick="setFilter('fav', this)">★ Favoriten</button>
                 <button type="button" class="filter-pill" data-filter="tv" onclick="setFilter('tv', this)">TV</button>
                 <button type="button" class="filter-pill" data-filter="radio" onclick="setFilter('radio', this)">Radio</button>
                 <button type="button" class="filter-pill" data-filter="fta" onclick="setFilter('fta', this)">Frei</button>
@@ -403,6 +411,14 @@
             </div>
             <pre id="pcapOutput" class="diag-output"></pre>
           </div>
+        </div>
+
+        <div class="channels-card">
+          <div class="card-header-row">
+            <h3>Live-Server-Logs</h3>
+            <button type="button" class="secondary sm" onclick="loadServerLogs()">Aktualisieren</button>
+          </div>
+          <pre id="serverLogsOutput" class="diag-output visible" style="max-height:260px;">Lade Server-Logs…</pre>
         </div>
       </div>
     </section>

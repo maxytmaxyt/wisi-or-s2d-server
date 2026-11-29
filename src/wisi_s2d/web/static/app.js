@@ -128,7 +128,10 @@ function switchTab(tabId) {
     loadTimers();
     populateTimerChannels();
   }
-  if (tabId === 'info') loadInfo();
+  if (tabId === 'info') {
+    loadInfo();
+    loadServerLogs();
+  }
   if (tabId === 'epg') loadEpg();
 }
 
@@ -407,6 +410,10 @@ async function loadChannels() {
     updateFilterCounts();
     renderChannels();
     if (typeof populateTimerChannels === 'function') populateTimerChannels();
+    if (typeof activeProgIdx === 'number' && activeProgIdx > 0 && typeof _syncPlayerNowPlaying === 'function') {
+      const activeCh = currentChannels.find(c => c.prog_idx === activeProgIdx);
+      if (activeCh && activeCh.current_show) _syncPlayerNowPlaying(activeCh);
+    }
   } catch (e) {
     console.error(e);
   }
@@ -415,12 +422,13 @@ async function loadChannels() {
 function updateFilterCounts() {
   const counts = {
     all: currentChannels.length,
+    fav: currentChannels.filter(c => c.is_favorite).length,
     tv: currentChannels.filter(c => !c.is_radio).length,
     radio: currentChannels.filter(c => c.is_radio).length,
     fta: currentChannels.filter(c => c.fta).length,
     enc: currentChannels.filter(c => !c.fta).length,
   };
-  const labels = { all: 'Alle', tv: 'TV', radio: 'Radio', fta: 'Frei', enc: 'Pay-TV' };
+  const labels = { all: 'Alle', fav: '★ Favoriten', tv: 'TV', radio: 'Radio', fta: 'Frei', enc: 'Pay-TV' };
   document.querySelectorAll('.filter-pill[data-filter]').forEach(p => {
     const key = p.getAttribute('data-filter');
     if (key && labels[key]) {
@@ -467,10 +475,33 @@ function debouncedRenderEpg() {
   epgDebounceTimer = setTimeout(renderEpg, 140);
 }
 
+async function toggleFavorite(progIdx, btnEl) {
+  try {
+    const res = await fetch('/api/favorites/toggle', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ prog_idx: progIdx })
+    });
+    const data = await res.json();
+    if (!data.success) return;
+    const ch = currentChannels.find(c => c.prog_idx === progIdx);
+    if (ch) ch.is_favorite = Boolean(data.is_favorite);
+    if (btnEl) {
+      btnEl.classList.toggle('is-fav', Boolean(data.is_favorite));
+      btnEl.textContent = data.is_favorite ? '★' : '☆';
+    }
+    updateFilterCounts();
+    if (currentFilter === 'fav') renderChannels();
+  } catch (err) {
+    showToast('Favorit konnte nicht gespeichert werden: ' + err, 'error');
+  }
+}
+
 function _buildChannelRowHtml(c) {
   const isPlaying = activeProgIdx === c.prog_idx;
+  const rem = c.show_remaining_min ? ` (noch ${c.show_remaining_min}m)` : '';
   const epgText = c.current_show
-    ? `▶ ${c.current_show}${c.current_time ? ' · ' + c.current_time : ''}`
+    ? `▶ ${c.current_show}${c.current_time ? ' · ' + c.current_time : ''}${rem}`
     : `SID ${c.service_id}`;
 
   // Ruhigeres UI: nur Radio & Pay-TV als Extra-Badges markieren; Standard-FTA-TV bleibt schlicht
@@ -483,6 +514,7 @@ function _buildChannelRowHtml(c) {
       <td class="ch-lcn">${escapeHtml(c.lcn || '-')}</td>
       <td>
         <div class="ch-title-line">
+          <button type="button" class="fav-btn ${c.is_favorite ? 'is-fav' : ''}" data-action="fav" data-prog-idx="${c.prog_idx}" title="Als Favorit markieren">${c.is_favorite ? '★' : '☆'}</button>
           <span class="ch-name">${escapeHtml(c.name)}</span>
           ${badges.join('')}
         </div>
@@ -580,6 +612,7 @@ function renderChannels() {
   _disconnectChannelObserver();
   const tbody = document.getElementById('channelsTableBody');
   filteredChannels = currentChannels.filter(c => {
+    if (currentFilter === 'fav' && !c.is_favorite) return false;
     if (currentFilter === 'tv' && c.is_radio) return false;
     if (currentFilter === 'radio' && !c.is_radio) return false;
     if (currentFilter === 'fta' && !c.fta) return false;
@@ -645,6 +678,20 @@ async function loadInfo() {
     `).join('')}</div>`;
   } catch (err) {
     div.innerHTML = `<p class="empty-msg">Fehler beim Laden: ${escapeHtml(err)}</p>`;
+  }
+}
+
+async function loadServerLogs() {
+  const out = document.getElementById('serverLogsOutput');
+  if (!out) return;
+  try {
+    const res = await fetch('/api/logs?limit=120');
+    const data = await res.json();
+    const lines = data.lines || [];
+    out.textContent = lines.length > 0 ? lines.join('\n') : '(Noch keine Log-Einträge)';
+    out.scrollTop = out.scrollHeight;
+  } catch (err) {
+    out.textContent = 'Fehler beim Laden der Logs: ' + err;
   }
 }
 
@@ -806,6 +853,12 @@ window.addEventListener('DOMContentLoaded', () => {
   const tbody = document.getElementById('channelsTableBody');
   if (tbody) {
     tbody.addEventListener('click', (e) => {
+      const favBtn = e.target.closest('button[data-action="fav"]');
+      if (favBtn) {
+        const progIdx = parseInt(favBtn.getAttribute('data-prog-idx'), 10);
+        if (!isNaN(progIdx)) toggleFavorite(progIdx, favBtn);
+        return;
+      }
       const btn = e.target.closest('button[data-action="play"]');
       if (!btn) return;
       const progIdx = parseInt(btn.getAttribute('data-prog-idx'), 10);

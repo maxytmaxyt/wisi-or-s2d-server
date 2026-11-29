@@ -21,7 +21,7 @@ import subprocess
 import threading
 import time
 
-from ..core.ts_probe import probe_ts_codecs
+from ..core.ts_probe import TsStreamInfo, probe_ts_codecs
 
 log = logging.getLogger("wisi.transcoder")
 
@@ -341,9 +341,12 @@ async def smart_stream_generator(
     is_radio: bool = False,
     force_transcode: bool = False,
     on_pipeline: Callable[[str], None] | None = None,
+    cached_info: TsStreamInfo | None = None,
+    on_detected: Callable[[TsStreamInfo], None] | None = None,
 ) -> AsyncIterator[bytes]:
     """
-    Erkennt die Codecs der ersten TS-Pakete und wählt die effizienteste Pipeline:
+    Erkennt die Codecs der ersten TS-Pakete (oder nutzt `cached_info` für 0-ms-Zapping)
+    und wählt die effizienteste Pipeline:
       - H.264 + AAC      -> Direct Pass-Through
       - H.264 + MP2/AC3  -> H.264 Copy + AAC Audio
       - Radio            -> Audio-Only AAC (oder Direct bei AAC)
@@ -361,31 +364,35 @@ async def smart_stream_generator(
 
     initial_chunks: list[bytes] = []
     probe_buf = bytearray()
-    detected = None
-    first_chunk_deadline = time.monotonic() + 3.0
-    probe_deadline: float | None = None
+    detected: TsStreamInfo | None = cached_info
 
-    while len(probe_buf) < 393216:
-        now = time.monotonic()
-        active_deadline = probe_deadline if probe_deadline is not None else first_chunk_deadline
-        if now >= active_deadline:
-            break
-        if await is_disconnected_fn():
-            return
-        try:
-            chunk = await asyncio.to_thread(client_q.get, timeout=0.15)
-        except queue.Empty:
-            continue
-        if not chunk:
-            return
-        if probe_deadline is None:
-            # Sobald der erste TS-Chunk eintrifft (nach prepare_channel), max. 0.8s auf PAT/PMT warten
-            probe_deadline = time.monotonic() + 0.8
-        initial_chunks.append(chunk)
-        probe_buf.extend(chunk)
-        detected = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
-        if detected is not None:
-            break
+    if detected is None:
+        first_chunk_deadline = time.monotonic() + 3.0
+        probe_deadline: float | None = None
+
+        while len(probe_buf) < 393216:
+            now = time.monotonic()
+            active_deadline = probe_deadline if probe_deadline is not None else first_chunk_deadline
+            if now >= active_deadline:
+                break
+            if await is_disconnected_fn():
+                return
+            try:
+                chunk = await asyncio.to_thread(client_q.get, timeout=0.15)
+            except queue.Empty:
+                continue
+            if not chunk:
+                return
+            if probe_deadline is None:
+                # Sobald der erste TS-Chunk eintrifft (nach prepare_channel), max. 0.8s auf PAT/PMT warten
+                probe_deadline = time.monotonic() + 0.8
+            initial_chunks.append(chunk)
+            probe_buf.extend(chunk)
+            detected = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
+            if detected is not None:
+                if on_detected:
+                    on_detected(detected)
+                break
 
     mode = "transcode"
     if is_radio or (detected and detected.video_codec is None and detected.audio_codec is not None):

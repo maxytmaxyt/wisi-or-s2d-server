@@ -50,7 +50,10 @@ from .api_stream import (
     api_discover,
     api_epg,
     api_epg_refresh,
+    api_favorites_list,
+    api_favorites_toggle,
     api_info,
+    api_logs,
     api_pcap_analyze,
     api_playlist_m3u,
     api_probe,
@@ -58,8 +61,10 @@ from .api_stream import (
     api_stream_stop,
     api_stream_video,
 )
+from .log_buffer import install_ring_handler
 from .state import INDEX_HTML_PATH, STATIC_DIR, manager
 
+install_ring_handler()
 log = logging.getLogger("wisi.ui.app")
 
 # HTML-Vorlage laden
@@ -118,6 +123,9 @@ routes = [
     Route("/api/tuner/scan/stop", endpoint=api_tuner_scan_stop, methods=["POST"]),
     Route("/api/probe", endpoint=api_probe, methods=["POST"]),
     Route("/api/pcap/analyze", endpoint=api_pcap_analyze, methods=["POST"]),
+    Route("/api/favorites", endpoint=api_favorites_list, methods=["GET"]),
+    Route("/api/favorites/toggle", endpoint=api_favorites_toggle, methods=["POST"]),
+    Route("/api/logs", endpoint=api_logs, methods=["GET"]),
     Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 

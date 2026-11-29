@@ -10,6 +10,28 @@ let _lastTimeUpdateMs = 0;
 let _lastTimeText = '';
 let _playerRetryCount = 0;
 let _playerRetryTimer = null;
+let _stallTimer = null;
+
+function _syncPlayerNowPlaying(ch) {
+  const nowEl = document.getElementById('playerNowPlaying');
+  const progWrap = document.getElementById('playerEpgProgressWrap');
+  const progBar = document.getElementById('playerEpgProgressBar');
+  if (!nowEl) return;
+  if (ch && ch.current_show) {
+    const rem = ch.show_remaining_min ? ` · noch ${ch.show_remaining_min} Min` : '';
+    const nextTxt = ch.next_show ? ` | Danach: ${ch.next_show}` : '';
+    nowEl.textContent = `Aktuell: ${ch.current_show}${ch.current_time ? ' · ' + ch.current_time : ''}${rem}${nextTxt}`;
+    if (progWrap && progBar && typeof ch.show_progress === 'number' && ch.show_progress > 0) {
+      progWrap.style.display = 'block';
+      progBar.style.width = `${Math.min(100, Math.max(0, ch.show_progress))}%`;
+    } else if (progWrap) {
+      progWrap.style.display = 'none';
+    }
+  } else {
+    nowEl.textContent = 'Live-Signal wird geladen…';
+    if (progWrap) progWrap.style.display = 'none';
+  }
+}
 
 function ensureMpegtsLoaded() {
   if (typeof window.mpegts !== 'undefined') {
@@ -54,6 +76,10 @@ function destroyMpegtsPlayer() {
     clearTimeout(_playerRetryTimer);
     _playerRetryTimer = null;
   }
+  if (_stallTimer) {
+    clearTimeout(_stallTimer);
+    _stallTimer = null;
+  }
   if (player) {
     try {
       player.pause();
@@ -87,12 +113,10 @@ async function playChannel(progIdx, name, fta) {
   ftaBadge.textContent = fta ? 'FTA' : 'Pay-TV';
 
   const ch = currentChannels.find(c => c.prog_idx === progIdx);
-  const nowEl = document.getElementById('playerNowPlaying');
-  if (nowEl) {
-    nowEl.textContent = ch && ch.current_show
-      ? `Aktuell: ${ch.current_show}${ch.current_time ? ' · ' + ch.current_time : ''}`
-      : 'Live-Signal wird geladen…';
-  }
+  _syncPlayerNowPlaying(ch);
+  try {
+    localStorage.setItem('wisi_last_prog_idx', String(progIdx));
+  } catch (e) {}
 
   const videoElement = document.getElementById('videoElement');
   const streamUrl = buildStreamUrl(progIdx);
@@ -136,6 +160,10 @@ async function playChannel(progIdx, name, fta) {
 
     player.on(mpegts.Events.ERROR, (type, detail, info) => {
       console.warn('[Player] mpegts error:', type, detail, info);
+      if (info && info.code === 409) {
+        showToast('Geplante Timer-Aufnahme läuft auf einem anderen Kanal.', 'error');
+        return;
+      }
       if (type === mpegts.ErrorTypes.NETWORK_ERROR && activeProgIdx === progIdx && _playerRetryCount < 3) {
         _playerRetryCount += 1;
         showToast(`Stream-Verbindung unterbrochen – Wiederverbindung (${_playerRetryCount}/3)…`);
@@ -162,8 +190,49 @@ async function playChannel(progIdx, name, fta) {
 }
 
 function onStreamModeChange() {
+  try {
+    const sel = document.getElementById('streamModeSelect');
+    if (sel) localStorage.setItem('wisi_stream_mode', sel.value);
+  } catch (e) {}
   if (activeProgIdx && activeProgIdx > 0) {
     playChannel(activeProgIdx, activeChannelName, activeChannelFta);
+  }
+}
+
+function zapChannel(delta) {
+  const list = (typeof filteredChannels !== 'undefined' && filteredChannels.length > 0)
+    ? filteredChannels
+    : (typeof currentChannels !== 'undefined' ? currentChannels : []);
+  if (!list || list.length === 0) return;
+  const idx = list.findIndex(c => c.prog_idx === activeProgIdx);
+  const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
+  const ch = list[nextIdx];
+  if (ch) playChannel(ch.prog_idx, ch.name, ch.fta);
+}
+
+async function togglePip() {
+  const vid = document.getElementById('videoElement');
+  if (!vid) return;
+  try {
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+    } else if (document.pictureInPictureEnabled && vid.requestPictureInPicture) {
+      await vid.requestPictureInPicture();
+    } else {
+      showToast('Bild-in-Bild wird von diesem Browser nicht unterstützt.', 'error');
+    }
+  } catch (err) {
+    showToast('Bild-in-Bild nicht möglich: ' + err.message, 'error');
+  }
+}
+
+function toggleFullscreen() {
+  const vid = document.getElementById('videoElement');
+  if (!vid) return;
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  } else if (vid.requestFullscreen) {
+    vid.requestFullscreen().catch(() => {});
   }
 }
 
@@ -180,7 +249,13 @@ async function stopStream() {
   activeChannelName = '';
 
   try {
-    await fetch('/api/stream/stop', { method: 'POST' });
+    const res = await fetch('/api/stream/stop', { method: 'POST' });
+    if (res.status === 409) {
+      const errData = await res.json();
+      if (confirm((errData.message || 'Timer-Aufnahme läuft.') + '\n\nTrotzdem stoppen?')) {
+        await fetch('/api/stream/stop?force=1', { method: 'POST' });
+      }
+    }
   } catch (e) {}
 
   document.getElementById('playerChannelName').textContent = 'Kein Kanal aktiv';
@@ -194,6 +269,8 @@ async function stopStream() {
   }
   const nowEl = document.getElementById('playerNowPlaying');
   if (nowEl) nowEl.textContent = 'Kein aktiver Stream';
+  const progWrap = document.getElementById('playerEpgProgressWrap');
+  if (progWrap) progWrap.style.display = 'none';
 
   document.getElementById('metricBitrate').textContent = '0 KB/s';
   document.getElementById('metricBytes').textContent = '0.0 MB';
@@ -290,6 +367,8 @@ function playRecordedFile(filename) {
   }
   const nowEl = document.getElementById('playerNowPlaying');
   if (nowEl) nowEl.textContent = 'Wiedergabe einer gespeicherten Aufnahme';
+  const progWrap = document.getElementById('playerEpgProgressWrap');
+  if (progWrap) progWrap.style.display = 'none';
 
   const videoElement = document.getElementById('videoElement');
   const isMp4 = filename.toLowerCase().endsWith('.mp4');
@@ -423,9 +502,49 @@ async function saveTimeshiftRecording() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  try {
+    const savedMode = localStorage.getItem('wisi_stream_mode');
+    const modeSel = document.getElementById('streamModeSelect');
+    if (savedMode && modeSel) modeSel.value = savedMode;
+  } catch (e) {}
+
   const videoElement = document.getElementById('videoElement');
   if (videoElement) {
+    try {
+      const savedVol = parseFloat(localStorage.getItem('wisi_volume') || '');
+      if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) videoElement.volume = savedVol;
+      if (localStorage.getItem('wisi_muted') === '1') videoElement.muted = true;
+    } catch (e) {}
+
+    videoElement.addEventListener('volumechange', () => {
+      try {
+        localStorage.setItem('wisi_volume', String(videoElement.volume));
+        localStorage.setItem('wisi_muted', videoElement.muted ? '1' : '0');
+      } catch (e) {}
+    });
+
+    videoElement.addEventListener('waiting', () => {
+      if (!activeProgIdx || activeProgIdx <= 0 || _stallTimer) return;
+      _stallTimer = setTimeout(() => {
+        _stallTimer = null;
+        if (activeProgIdx && activeProgIdx > 0 && videoElement.paused === false && videoElement.readyState < 3) {
+          if (videoElement.buffered.length > 0) {
+            const end = videoElement.buffered.end(videoElement.buffered.length - 1);
+            if (end - videoElement.currentTime > 1.5) {
+              videoElement.currentTime = Math.max(videoElement.buffered.start(0), end - 0.5);
+              return;
+            }
+          }
+          playChannel(activeProgIdx, activeChannelName, activeChannelFta);
+        }
+      }, 9000);
+    });
+
     videoElement.addEventListener('playing', () => {
+      if (_stallTimer) {
+        clearTimeout(_stallTimer);
+        _stallTimer = null;
+      }
       const nowEl = document.getElementById('playerNowPlaying');
       if (nowEl && nowEl.textContent === 'Live-Signal wird geladen…') {
         nowEl.textContent = 'Live-Wiedergabe aktiv';

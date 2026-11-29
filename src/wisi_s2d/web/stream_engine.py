@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core.models import ServiceEntry
 from ..core.stream import stream
+from ..core.ts_probe import TsStreamInfo
 from ..protocol import protocol
 from .scheduler import RECORDINGS_DIR
 
@@ -39,6 +40,7 @@ class StreamEngine:
         self.stream_clients: list[queue.Queue[bytes]] = []
         self.stream_clients_lock = threading.Lock()
         self._op_lock = threading.RLock()
+        self.codec_cache: dict[int, TsStreamInfo] = {}
         self.stream_stats: dict[str, Any] = {
             "is_streaming": False,
             "channel_name": "",

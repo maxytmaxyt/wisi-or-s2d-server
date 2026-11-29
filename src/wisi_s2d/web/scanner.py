@@ -130,6 +130,14 @@ class TunerScanner:
         self._scan_thread.start()
         return True, "Sendersuchlauf gestartet"
 
+    def stop_monitor(self) -> None:
+        self._scan_stop.set()
+        if self._scan_thread is not None and threading.current_thread() is not self._scan_thread:
+            self._scan_thread.join(timeout=2.0)
+            self._scan_thread = None
+        self.scan_in_progress = False
+        self.scan_status["in_progress"] = False
+
     def stop_scan(self) -> tuple[bool, str]:
         if not self.scan_in_progress:
             return False, "Kein Suchlauf aktiv"

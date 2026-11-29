@@ -17,6 +17,7 @@ from ..cli import discovery
 from ..core.models import Channel
 from ..protocol import protocol
 from ..tools.pcap_parser import analyze as pcap_analyze
+from .log_buffer import ring_handler
 from .scheduler import RECORDINGS_DIR
 from .state import manager
 from .transcoder import find_ffmpeg, find_vaapi_device, smart_stream_generator
@@ -33,6 +34,9 @@ async def api_status(request: Request) -> JSONResponse:
         disk_free_mb = 0.0
         disk_total_mb = 0.0
 
+    with manager.engine.stream_clients_lock:
+        active_clients = len(manager.engine.stream_clients)
+
     return JSONResponse({
         "connected": manager.is_connected(),
         "ip": manager.ip,
@@ -41,6 +45,8 @@ async def api_status(request: Request) -> JSONResponse:
             "disk_free_mb": disk_free_mb,
             "disk_total_mb": disk_total_mb,
             "vaapi_available": find_vaapi_device() is not None,
+            "active_clients": active_clients,
+            "timeshift_mb": round(manager.engine._timeshift_bytes / 1_048_576, 1),
         },
         "signal": {
             "locked": manager.signal_locked,
@@ -53,10 +59,12 @@ async def api_status(request: Request) -> JSONResponse:
             "path": str(manager.recording_path.name) if manager.recording_path else "",
             "bytes": manager.recording_bytes,
             "seconds": round(time.time() - manager.recording_start_time, 1) if manager.recording_active else 0,
+            "timer_id": manager.active_timer_id,
         },
         "scan": dict(manager.scan_status),
         "channels_count": len(manager.channels),
         "epg_count": len(manager.epg_data),
+        "favorites_count": len(manager.ch_mgr.favorites),
     })
 
 
@@ -113,10 +121,11 @@ async def api_channels(request: Request) -> JSONResponse:
             for s in manager.services
         ]
 
+    now_ts = time.time()
     for ch in sorted(channels_source, key=lambda c: (c.lcn if c.lcn > 0 else 999999, c.name.lower())):
-        events = manager.epg_data.get(ch.service_id, [])
-        cur_event = events[0] if events else None
-        next_event = events[1] if len(events) > 1 else None
+        cur_event, next_event, progress_pct, remaining_min = manager.ch_mgr.get_current_and_next_epg(
+            ch.service_id, now=now_ts
+        )
         ch_list.append({
             "prog_idx": ch.prog_idx,
             "prog_idx_hex": f"0x{ch.prog_idx:08X}",
@@ -131,9 +140,12 @@ async def api_channels(request: Request) -> JSONResponse:
             "is_radio": ch.is_radio,
             "is_encrypted": ch.is_encrypted,
             "ch_type": ch.ch_type,
+            "is_favorite": manager.ch_mgr.is_favorite(ch.prog_idx),
             "current_show": cur_event.get("title", "") if cur_event else "",
             "current_time": f"{cur_event.get('time', '')} ({cur_event.get('duration', '')})" if cur_event else "",
             "next_show": next_event.get("title", "") if next_event else "",
+            "show_progress": progress_pct,
+            "show_remaining_min": remaining_min,
         })
     return JSONResponse({"success": True, "count": len(ch_list), "channels": ch_list})
 
@@ -168,6 +180,20 @@ async def api_stream_video(request: Request) -> Response:
     except (ValueError, TypeError):
         return Response("Ungültiger prog_idx", status_code=400)
 
+    force_param = request.query_params.get("force", "0")
+    if (
+        manager.active_timer_id
+        and manager.recording_active
+        and manager.active_service
+        and manager.active_service.prog_idx != prog_idx
+        and force_param != "1"
+    ):
+        return Response(
+            f"Geplante Timer-Aufnahme läuft auf {manager.active_service.name}. "
+            "Timer/Aufnahme zuerst stoppen oder mit force=1 überschreiben.",
+            status_code=409,
+        )
+
     if not (manager.active_service and manager.active_service.prog_idx == prog_idx and manager.stream_thread and manager.stream_thread.is_alive()):
         ok = await asyncio.to_thread(manager.start_stream, prog_idx)
         if not ok:
@@ -188,6 +214,9 @@ async def api_stream_video(request: Request) -> Response:
         def _set_pipeline(label: str) -> None:
             manager.engine.stream_stats["pipeline"] = label
 
+        def _cache_detected(info) -> None:
+            manager.engine.codec_cache[prog_idx] = info
+
         async def trans_gen() -> AsyncIterator[bytes]:
             try:
                 async for chunk in smart_stream_generator(
@@ -198,6 +227,8 @@ async def api_stream_video(request: Request) -> Response:
                     is_radio=is_radio,
                     force_transcode=(transcode_param == "1"),
                     on_pipeline=_set_pipeline,
+                    cached_info=manager.engine.codec_cache.get(prog_idx),
+                    on_detected=_cache_detected,
                 ):
                     yield chunk
             finally:
@@ -236,8 +267,43 @@ async def api_stream_video(request: Request) -> Response:
 
 async def api_stream_stop(request: Request) -> JSONResponse:
     """Beendet den aktiven Stream und sendet 0xF8/0x07 an den Dongle."""
+    force_param = request.query_params.get("force", "0")
+    if manager.active_timer_id and manager.recording_active and force_param != "1":
+        return JSONResponse(
+            {
+                "success": False,
+                "timer_active": True,
+                "message": "Geplante Timer-Aufnahme läuft – Stream wird geschützt. Aufnahme/Timer bei Bedarf direkt stoppen.",
+            },
+            status_code=409,
+        )
     await asyncio.to_thread(manager.stop_stream)
     return JSONResponse({"success": True, "message": "Stream gestoppt"})
+
+
+async def api_favorites_list(request: Request) -> JSONResponse:
+    """Gibt die gespeicherten Favoriten-prog_idx zurück."""
+    return JSONResponse({"success": True, "favorites": manager.ch_mgr.list_favorites()})
+
+
+async def api_favorites_toggle(request: Request) -> JSONResponse:
+    """Schaltet einen Sender in den Favoriten um."""
+    try:
+        body = await request.json()
+        prog_idx = int(str(body.get("prog_idx")), 0)
+    except Exception:
+        return JSONResponse({"success": False, "message": "Ungültiger prog_idx"}, status_code=400)
+    is_fav = await asyncio.to_thread(manager.ch_mgr.toggle_favorite, prog_idx)
+    return JSONResponse({"success": True, "prog_idx": prog_idx, "is_favorite": is_fav})
+
+
+async def api_logs(request: Request) -> JSONResponse:
+    """Liefert die letzten Server-Logzeilen für die Diagnose im System-Tab."""
+    try:
+        limit = int(request.query_params.get("limit", "100"))
+    except ValueError:
+        limit = 100
+    return JSONResponse({"success": True, "lines": ring_handler.get_lines(limit=limit)})
 
 
 async def api_playlist_m3u(request: Request) -> Response:

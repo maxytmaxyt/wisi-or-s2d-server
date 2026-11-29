@@ -311,6 +311,7 @@ class DongleManager:
 
     def _disconnect_internal(self) -> None:
         self.stop_stream()
+        self.scanner.stop_monitor()
         self._signal_stop.set()
         if self._signal_thread is not None and threading.current_thread() is not self._signal_thread:
             self._signal_thread.join(timeout=2.0)

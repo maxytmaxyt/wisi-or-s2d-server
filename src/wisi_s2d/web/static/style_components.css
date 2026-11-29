@@ -124,6 +124,42 @@ video {
   text-overflow: ellipsis;
 }
 
+.player-epg-progress-wrap {
+  margin-top: 5px;
+  height: 4px;
+  width: 100%;
+  max-width: 340px;
+  background: hsla(215, 25%, 50%, 0.22);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.player-epg-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--primary), hsl(172, 75%, 52%));
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}
+
+.fav-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.fav-btn:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent-warn);
+}
+
+.fav-btn.is-fav {
+  color: var(--accent-warn);
+}
+
 .stream-mode-select {
   background: var(--input-bg);
   border: 1px solid var(--border);

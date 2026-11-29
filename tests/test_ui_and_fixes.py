@@ -666,6 +666,115 @@ class BugfixRegressionTests(unittest.TestCase):
         self.assertIn("disk_free_mb", data["system"])
         self.assertIn("vaapi_available", data["system"])
 
+    def test_epg_sanitizes_unescaped_ampersand_and_computes_live_window(self) -> None:
+        import struct as _st
+        import threading
+        from unittest.mock import patch
+        from wisi_s2d.cli import epg as wisi_epg
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.protocol import protocol as wisi_proto
+
+        svc = ServiceEntry(pat_index=0, prog_idx=0x40B7008F, service_id=11110, name="ZDF HD")
+        xml_bad = (
+            b"\xF6\x31<epg_Data><ch prog_idx=\"40b7008f\">"
+            b"<evt id=\"1\" date=\"2026-11-29\" time=\"18:00\" dur=\"01:00\" des=\"Tom & Jerry\"/>"
+            b"<evt id=\"2\" date=\"2026-11-29\" time=\"19:00\" dur=\"00:30\" des=\"heute\"/>"
+            b"</ch></epg_Data>\x00"
+        )
+        with patch.object(wisi_proto, "send_recv", side_effect=[b"\xF6\x30" + _st.pack(">I", len(xml_bad)), xml_bad]):
+            events = wisi_epg._fetch_epg_for_service(object(), threading.Lock(), svc)
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0]["title"], "Tom & Jerry")
+
+        from datetime import datetime
+        dm = DongleManager()
+        dm.epg_data[11110] = events
+        now_ts = datetime(2026, 11, 29, 18, 30, 0).timestamp()
+        cur, nxt, pct, rem = dm.ch_mgr.get_current_and_next_epg(11110, now=now_ts)
+        self.assertIsNotNone(cur)
+        self.assertIsNotNone(nxt)
+        self.assertEqual(cur["title"], "Tom & Jerry")
+        self.assertEqual(nxt["title"], "heute")
+        self.assertEqual(pct, 50)
+        self.assertEqual(rem, 30)
+
+        # Veraltete Events in der Vergangenheit dürfen nicht als aktuell angezeigt werden
+        future_ts = datetime(2026, 12, 5, 12, 0, 0).timestamp()
+        cur_old, nxt_old, _, _ = dm.ch_mgr.get_current_and_next_epg(11110, now=future_ts)
+        self.assertIsNone(cur_old)
+        self.assertIsNone(nxt_old)
+
+    def test_timer_conflict_detection_and_stream_protection(self) -> None:
+        import asyncio
+        from starlette.requests import Request
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.web import api_stream, state
+
+        dm = DongleManager()
+        ok1, _, t1 = dm.add_timer(0x40B7008F, "Show A", start_time=1900000000.0, duration_minutes=60)
+        self.assertTrue(ok1)
+        self.assertIsNotNone(t1)
+        try:
+            ok_ov, msg_ov, t_ov = dm.add_timer(0x40D201D7, "Show B", start_time=1900001800.0, duration_minutes=30)
+            self.assertFalse(ok_ov)
+            self.assertIsNone(t_ov)
+            self.assertIn("Zeitkonflikt", msg_ov)
+        finally:
+            if t1:
+                dm.delete_timer(t1.id)
+
+        # Aktive Timer-Aufnahme schützt Stream vor versehentlichem Stopp ohne force=1
+        orig_timer = state.manager.scheduler.active_timer_id
+        orig_rec = state.manager.scheduler.recording_active
+        orig_svc = state.manager.engine.active_service
+        try:
+            state.manager.scheduler.active_timer_id = "tm123"
+            state.manager.scheduler.recording_active = True
+            state.manager.engine.active_service = ServiceEntry(pat_index=0, prog_idx=0x40B7008F, service_id=11110, name="ZDF HD")
+
+            async def _recv() -> dict[str, object]:
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            req_stop = Request({"type": "http", "method": "POST", "path": "/api/stream/stop", "headers": [], "query_string": b""}, _recv)
+            res_stop = asyncio.run(api_stream.api_stream_stop(req_stop))
+            self.assertEqual(res_stop.status_code, 409)
+
+            req_zap = Request({"type": "http", "method": "GET", "path": "/api/stream/123", "path_params": {"prog_idx": "123"}, "headers": [], "query_string": b""}, _recv)
+            res_zap = asyncio.run(api_stream.api_stream_video(req_zap))
+            self.assertEqual(res_zap.status_code, 409)
+        finally:
+            state.manager.scheduler.active_timer_id = orig_timer
+            state.manager.scheduler.recording_active = orig_rec
+            state.manager.engine.active_service = orig_svc
+
+    def test_favorites_and_logs_endpoints(self) -> None:
+        import asyncio
+        from starlette.requests import Request
+        from wisi_s2d.web import api_stream, log_buffer, state
+
+        log_buffer.install_ring_handler()
+        state.manager.ch_mgr.favorites.clear()
+
+        async def _recv_empty() -> dict[str, object]:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        payload = json.dumps({"prog_idx": 0x40B7008F}).encode()
+
+        async def _recv_fav() -> dict[str, object]:
+            return {"type": "http.request", "body": payload, "more_body": False}
+
+        r1 = asyncio.run(api_stream.api_favorites_toggle(Request({"type": "http", "method": "POST", "path": "/api/favorites/toggle", "headers": [], "query_string": b""}, _recv_fav)))
+        self.assertTrue(json.loads(r1.body.decode())["is_favorite"])
+        r2 = asyncio.run(api_stream.api_favorites_list(Request({"type": "http", "method": "GET", "path": "/api/favorites", "headers": [], "query_string": b""}, _recv_empty)))
+        self.assertIn(0x40B7008F, json.loads(r2.body.decode())["favorites"])
+        # Toggle back to leave clean
+        r3 = asyncio.run(api_stream.api_favorites_toggle(Request({"type": "http", "method": "POST", "path": "/api/favorites/toggle", "headers": [], "query_string": b""}, _recv_fav)))
+        self.assertFalse(json.loads(r3.body.decode())["is_favorite"])
+
+        r_logs = asyncio.run(api_stream.api_logs(Request({"type": "http", "method": "GET", "path": "/api/logs", "headers": [], "query_string": b"limit=10"}, _recv_empty)))
+        self.assertEqual(r_logs.status_code, 200)
+        self.assertIn("lines", json.loads(r_logs.body.decode()))
+
 
 if __name__ == "__main__":
     unittest.main()
