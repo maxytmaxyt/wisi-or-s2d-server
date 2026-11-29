@@ -34,7 +34,7 @@ log = logging.getLogger("wisi.stream")
 
 UDP_BLOCK_SIZE: int = protocol.UDP_REQUEST_LEN + 64 + protocol.USBS_LEN  # 48205
 SIGNAL_INTVL: float = protocol.SIGNAL_INTVL
-UDP_PULL_INTVL: float = 0.12
+UDP_PULL_INTVL: float = 0.5
 
 
 def stream(
