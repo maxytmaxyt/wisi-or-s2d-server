@@ -1,0 +1,83 @@
+.timeshift-bar {
+  background: var(--card-subtle);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeshift-bar.is-idle {
+  display: none;
+}
+
+.timeshift-bar.disabled-bar {
+  opacity: 0.6;
+}
+
+.timeshift-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.timeshift-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeshift-delay {
+  font-size: 0.74rem;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.timeshift-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeshift-label {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+#timeshiftSlider {
+  flex: 1;
+  accent-color: var(--primary);
+  cursor: pointer;
+  height: 5px;
+}
+
+.timeshift-controls {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.fav-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.fav-btn:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent-warn);
+}
+
+.fav-btn.is-fav {
+  color: var(--accent-warn);
+}

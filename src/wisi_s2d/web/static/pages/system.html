@@ -1,0 +1,51 @@
+<section id="page-system" class="page-section stack-lg">
+  <div class="channels-card">
+    <div class="card-header-row">
+      <h3>Hardware-, Firmware- &amp; App-Proxy-Details</h3>
+      <button type="button" class="secondary sm" onclick="loadInfo()">Aktualisieren</button>
+    </div>
+    <div id="infoTable">
+      <p class="empty-msg">Lade Hardware-Informationen…</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="channels-card">
+      <h3>APIX Opcode-Diagnose (0xF6)</h3>
+      <p class="card-subtitle">Sendet einen einzelnen Steueropcode (0x04–0x1F) an den Dongle zur Diagnose.</p>
+      <div class="form-row">
+        <div class="form-group" style="flex:1;">
+          <label for="probeOpcodeInput">Opcode (Hex oder Dezimal)</label>
+          <input type="text" id="probeOpcodeInput" value="0x12" placeholder="z. B. 0x12">
+        </div>
+        <div class="form-end">
+          <button type="button" class="secondary" onclick="runOpcodeProbe()">Probe senden</button>
+        </div>
+      </div>
+      <pre id="probeOutput" class="diag-output"></pre>
+    </div>
+
+    <div class="channels-card">
+      <h3>PCAP-Mitschnitt analysieren</h3>
+      <p class="card-subtitle">Analysiert eine lokale .pcap-Datei auf APIX-Befehle und Datenflüsse.</p>
+      <div class="form-row">
+        <div class="form-group" style="flex:1;">
+          <label for="pcapPathInput">Pfad zur PCAP-Datei</label>
+          <input type="text" id="pcapPathInput" placeholder="z. B. research/assets/capture_pcapdroid_2026-10-11.pcap">
+        </div>
+        <div class="form-end">
+          <button type="button" class="secondary" onclick="runPcapAnalyze()">Analysieren</button>
+        </div>
+      </div>
+      <pre id="pcapOutput" class="diag-output"></pre>
+    </div>
+  </div>
+
+  <div class="channels-card">
+    <div class="card-header-row">
+      <h3>Live-Server-Logs</h3>
+      <button type="button" class="secondary sm" onclick="loadServerLogs()">Aktualisieren</button>
+    </div>
+    <pre id="serverLogsOutput" class="diag-output visible" style="max-height:260px;">Lade Server-Logs…</pre>
+  </div>
+</section>

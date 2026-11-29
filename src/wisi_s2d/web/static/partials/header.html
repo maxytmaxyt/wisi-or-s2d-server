@@ -1,0 +1,43 @@
+<header>
+  <div class="header-brand">
+    <div class="logo-icon" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/>
+        <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>
+        <circle cx="12" cy="12" r="2"/>
+        <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>
+        <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+      </svg>
+    </div>
+    <div class="logo-text">
+      <h1>WISI OR S2D</h1>
+      <p>DVB-S2 Control Center</p>
+    </div>
+    <span id="connBadge" class="badge disconnected">Getrennt</span>
+    <span id="proxyBadge" class="badge" style="display:none;" title="Virtueller Dongle-Proxy für TV2Smart / WISI App (TCP 8802 / UDP 8800)">App-Proxy</span>
+  </div>
+
+  <div class="header-controls">
+    <div class="connect-group">
+      <div class="ip-box">
+        <input type="text" id="dongleIpInput" value="192.168.178.32" placeholder="Dongle IP" aria-label="Dongle IP-Adresse">
+      </div>
+      <button type="button" id="btnConnect" class="primary sm" onclick="connectOrDisconnectDongle()">Verbinden</button>
+      <button type="button" class="secondary sm" onclick="discoverDongle()" title="Dongle im Netzwerk suchen">Suchen</button>
+    </div>
+
+    <div class="signal-gauges" aria-label="Empfangssignal">
+      <div class="gauge" title="Signalstärke (AGC)">
+        <span>AGC</span>
+        <div class="gauge-bar-bg"><div id="gaugeAgc" class="gauge-bar-val"></div></div>
+        <strong id="valAgc">0%</strong>
+      </div>
+      <div class="gauge" title="Signalqualität (SNR)">
+        <span>SNR</span>
+        <div class="gauge-bar-bg"><div id="gaugeSnr" class="gauge-bar-val"></div></div>
+        <strong id="valSnr">0%</strong>
+      </div>
+      <span id="gaugeLock" class="badge">Kein Lock</span>
+    </div>
+  </div>
+</header>

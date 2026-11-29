@@ -1,0 +1,41 @@
+<div class="channels-card">
+  <div class="channels-header">
+    <div class="search-filter-box">
+      <div class="search-input-wrap">
+        <input type="text" id="channelSearch" class="search-input" placeholder="Sender, Sendung oder LCN…" aria-label="Sender suchen" oninput="debouncedRenderChannels()">
+        <button type="button" id="channelSearchClear" class="search-clear-btn" onclick="clearChannelSearch()" aria-label="Suche leeren">&times;</button>
+      </div>
+      <div class="filter-pills" role="group" aria-label="Senderfilter">
+        <button type="button" class="filter-pill active" data-filter="all" onclick="setFilter('all', this)">Alle</button>
+        <button type="button" class="filter-pill" data-filter="fav" onclick="setFilter('fav', this)">★ Favoriten</button>
+        <button type="button" class="filter-pill" data-filter="tv" onclick="setFilter('tv', this)">TV</button>
+        <button type="button" class="filter-pill" data-filter="radio" onclick="setFilter('radio', this)">Radio</button>
+        <button type="button" class="filter-pill" data-filter="fta" onclick="setFilter('fta', this)">Frei</button>
+        <button type="button" class="filter-pill" data-filter="enc" onclick="setFilter('enc', this)">Pay-TV</button>
+      </div>
+    </div>
+    <div class="channels-toolbar-actions">
+      <span id="channelVisibleCount" class="channels-count-meta"></span>
+      <button type="button" class="secondary sm" onclick="refreshChannels()">Neu laden</button>
+      <a href="/playlist.m3u" target="_blank" download="wisi_channels.m3u" class="btn-link">
+        <span class="btn-like secondary sm">M3U</span>
+      </a>
+    </div>
+  </div>
+
+  <div tabindex="0" role="region" aria-label="Senderliste" class="channels-table-wrapper" id="channelsTableWrapper">
+    <table class="channels-table">
+      <thead>
+        <tr>
+          <th class="col-lcn">#</th>
+          <th>Sender</th>
+          <th class="col-freq">Frequenz</th>
+          <th class="col-act">Aktion</th>
+        </tr>
+      </thead>
+      <tbody id="channelsTableBody">
+        <tr><td colspan="4" class="table-empty-cell">Lade Kanäle…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>

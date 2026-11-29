@@ -27,7 +27,7 @@ packages = [
     "wisi_s2d.web",
     "wisi_s2d.tools",
 ]
-package-data = {wisi_s2d = ["web/static/*"]}
+package-data = {wisi_s2d = ["web/static/*", "web/static/css/*", "web/static/js/*", "web/static/pages/*", "web/static/partials/*"]}
 
 [tool.ruff]
 line-length = 100

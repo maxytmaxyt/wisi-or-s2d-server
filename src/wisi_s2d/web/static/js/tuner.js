@@ -23,8 +23,8 @@ async function tuneTransponder() {
   try {
     const res = await fetch('/api/tuner/tune', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ freq, pol, sym, sat_lon })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ freq, pol, sym, sat_lon }),
     });
     const data = await res.json();
     showToast(data.message, data.success ? 'success' : 'error');
@@ -40,18 +40,12 @@ async function startScan() {
   try {
     const res = await fetch('/api/tuner/scan/start', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        scan_type,
-        search_range,
-        network_scan: scan_type === 2
-      })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scan_type, search_range, network_scan: scan_type === 2 }),
     });
     const data = await res.json();
     showToast(data.message, data.success ? 'success' : 'error');
-    if (data.success) {
-      document.getElementById('scanBox').style.display = 'block';
-    }
+    if (data.success) document.getElementById('scanBox').style.display = 'block';
   } catch (err) {
     showToast('Suchlauf-Fehler: ' + err, 'error');
   }

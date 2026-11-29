@@ -197,23 +197,53 @@ class DongleManagerTests(unittest.TestCase):
 
 class WebAppStructureTests(unittest.TestCase):
     def test_html_page_contains_ui_components(self) -> None:
-        self.assertIn("WISI OR S2D", _HTML_PAGE)
-        self.assertIn("videoElement", _HTML_PAGE)
-        self.assertIn("mpegts.min.js", _HTML_PAGE)
-        self.assertIn("gaugeAgc", _HTML_PAGE)
-        self.assertIn("gaugeSnr", _HTML_PAGE)
-        self.assertIn("tab-tv", _HTML_PAGE)
-        self.assertIn("tab-epg", _HTML_PAGE)
-        self.assertIn("tab-tuner", _HTML_PAGE)
-        self.assertIn("tab-recordings", _HTML_PAGE)
-        self.assertIn("timerChannelSelect", _HTML_PAGE)
-        self.assertIn("timersList", _HTML_PAGE)
-        self.assertIn("tab-info", _HTML_PAGE)
-        self.assertNotIn("tab-tools", _HTML_PAGE)
+        from wisi_s2d.web.pages import render_page
+        from wisi_s2d.web.state import STATIC_DIR
+
+        tv_html = render_page("tv")
+        self.assertIn("WISI OR S2D", tv_html)
+        self.assertIn("videoElement", tv_html)
+        self.assertIn("mpegts.min.js", tv_html)
+        self.assertIn("gaugeAgc", tv_html)
+        self.assertIn("gaugeSnr", tv_html)
+        self.assertIn("page-tv", tv_html)
+        self.assertIn("channelsTableBody", tv_html)
+        self.assertIn('href="/epg"', tv_html)
+        self.assertIn('href="/tuner"', tv_html)
+        self.assertIn('href="/recordings"', tv_html)
+        self.assertIn('href="/system"', tv_html)
+
+        epg_html = render_page("epg")
+        self.assertIn("page-epg", epg_html)
+        self.assertIn("epgGrid", epg_html)
+
+        tuner_html = render_page("tuner")
+        self.assertIn("page-tuner", tuner_html)
+        self.assertIn("scanBox", tuner_html)
+
+        rec_html = render_page("recordings")
+        self.assertIn("page-recordings", rec_html)
+        self.assertIn("timerChannelSelect", rec_html)
+        self.assertIn("timersList", rec_html)
+
+        sys_html = render_page("system")
+        self.assertIn("page-system", sys_html)
+        self.assertIn("infoTable", sys_html)
+        self.assertIn("serverLogsOutput", sys_html)
+
+        # Jede eigene HTML/CSS/JS-Datei bleibt modular (~<= 120 Zeilen)
+        for p in STATIC_DIR.rglob("*"):
+            if p.is_file() and p.name != "mpegts.min.js":
+                line_count = len(p.read_text(encoding="utf-8").splitlines())
+                self.assertLessEqual(line_count, 120, f"{p.name} hat {line_count} Zeilen")
 
     def test_app_routes_registered(self) -> None:
         paths = [route.path for route in app.routes if hasattr(route, "path")]
         self.assertIn("/", paths)
+        self.assertIn("/epg", paths)
+        self.assertIn("/tuner", paths)
+        self.assertIn("/recordings", paths)
+        self.assertIn("/system", paths)
         self.assertIn("/playlist.m3u", paths)
         self.assertIn("/api/status", paths)
         self.assertIn("/api/channels", paths)

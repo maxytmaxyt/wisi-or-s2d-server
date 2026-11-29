@@ -1,0 +1,83 @@
+header {
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.logo-icon {
+  background: linear-gradient(145deg, hsl(199, 88%, 44%), hsl(199, 92%, 58%));
+  color: hsl(222, 30%, 8%);
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.logo-text h1 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #fff;
+  line-height: 1.15;
+}
+
+.logo-text p {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.connect-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ip-box {
+  display: flex;
+  align-items: center;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ip-box:focus-within {
+  border-color: var(--primary);
+}
+
+.ip-box input {
+  background: transparent;
+  border: none;
+  padding: 5px 9px;
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  outline: none;
+  width: 132px;
+}
+

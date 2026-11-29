@@ -1,0 +1,41 @@
+.signal-gauges {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--input-bg);
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.gauge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.gauge strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  text-align: right;
+}
+
+.gauge-bar-bg {
+  width: 52px;
+  height: 6px;
+  background: hsla(215, 25%, 50%, 0.22);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.gauge-bar-val {
+  height: 100%;
+  background: linear-gradient(90deg, hsl(152, 68%, 42%), hsl(172, 75%, 48%));
+  width: 0%;
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}

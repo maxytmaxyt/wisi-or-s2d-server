@@ -1,0 +1,88 @@
+/**
+ * player_events.js – Player-Persistenz, Stall-Watchdog, Tastenkürzel & Autostart
+ */
+let _lastTimeUpdateMs = 0;
+let _lastTimeText = '';
+
+document.addEventListener('DOMContentLoaded', () => {
+  try {
+    const savedMode = localStorage.getItem('wisi_stream_mode');
+    const modeSel = document.getElementById('streamModeSelect');
+    if (savedMode && modeSel) modeSel.value = savedMode;
+  } catch (e) {}
+
+  const vid = document.getElementById('videoElement');
+  if (vid) {
+    try {
+      const savedVol = parseFloat(localStorage.getItem('wisi_volume') || '');
+      if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) vid.volume = savedVol;
+      if (localStorage.getItem('wisi_muted') === '1') vid.muted = true;
+    } catch (e) {}
+
+    vid.addEventListener('volumechange', () => {
+      try {
+        localStorage.setItem('wisi_volume', String(vid.volume));
+        localStorage.setItem('wisi_muted', vid.muted ? '1' : '0');
+      } catch (e) {}
+    });
+
+    vid.addEventListener('waiting', () => {
+      if (!activeProgIdx || activeProgIdx <= 0 || _stallTimer) return;
+      _stallTimer = setTimeout(() => {
+        _stallTimer = null;
+        if (activeProgIdx && activeProgIdx > 0 && !vid.paused && vid.readyState < 3) {
+          if (vid.buffered.length > 0) {
+            const end = vid.buffered.end(vid.buffered.length - 1);
+            if (end - vid.currentTime > 1.5) {
+              vid.currentTime = Math.max(vid.buffered.start(0), end - 0.5);
+              return;
+            }
+          }
+          playChannel(activeProgIdx, activeChannelName, activeChannelFta);
+        }
+      }, 9000);
+    });
+
+    vid.addEventListener('playing', () => {
+      if (_stallTimer) { clearTimeout(_stallTimer); _stallTimer = null; }
+      const nowEl = document.getElementById('playerNowPlaying');
+      if (nowEl && nowEl.textContent === 'Live-Signal wird geladen…') nowEl.textContent = 'Live-Wiedergabe aktiv';
+    });
+
+    vid.addEventListener('timeupdate', () => {
+      const now = performance.now();
+      if (now - _lastTimeUpdateMs < 900) return;
+      _lastTimeUpdateMs = now;
+      if (activeProgIdx === 0 && !isNaN(vid.currentTime)) {
+        const cur = Math.round(vid.currentTime);
+        let nextText = `${String(Math.floor(cur / 60)).padStart(2, '0')}:${String(cur % 60).padStart(2, '0')}`;
+        if (!isNaN(vid.duration) && isFinite(vid.duration) && vid.duration > 0) {
+          const tot = Math.round(vid.duration);
+          nextText += ` / ${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
+        }
+        if (nextText !== _lastTimeText) { _lastTimeText = nextText; _setTextCached('metricDuration', nextText); }
+      } else if (activeProgIdx && activeProgIdx > 0) updateTimeshiftUI();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !vid) return;
+    if ((e.key === ' ' || e.key.toLowerCase() === 'k') && activeProgIdx !== null) {
+      e.preventDefault();
+      if (vid.paused) vid.play().catch(() => {}); else vid.pause();
+    } else if (e.key.toLowerCase() === 'm') {
+      vid.muted = !vid.muted;
+      showToast(vid.muted ? 'Ton aus' : 'Ton an');
+    } else if (e.key.toLowerCase() === 'f') {
+      toggleFullscreen();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      zapChannel(e.key === 'ArrowDown' ? 1 : -1);
+    }
+  });
+
+  const params = new URLSearchParams(window.location.search);
+  const playRec = params.get('play_rec');
+  if (playRec) playRecordedFile(playRec);
+});

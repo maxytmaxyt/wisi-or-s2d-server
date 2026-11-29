@@ -1,0 +1,58 @@
+<section id="page-recordings" class="page-section">
+  <div id="activeRecBanner" class="active-rec-banner">
+    <div>
+      <strong class="rec-banner-title" id="activeRecTitle">Aufnahme läuft…</strong>
+      <div id="activeRecMeta" class="item-row-sub">0.0 MB • 0s</div>
+    </div>
+    <button type="button" class="danger sm" onclick="stopActiveRecordingFromBanner()">Aufnahme stoppen</button>
+  </div>
+
+  <div class="grid-2">
+    <div class="channels-card">
+      <h3>Aufnahme planen (Timer)</h3>
+      <p class="card-subtitle">Programmiert automatische Hintergrund-Aufnahmen auf dem Server.</p>
+      <div class="form-group">
+        <label for="timerChannelSelect">Sender auswählen</label>
+        <select id="timerChannelSelect">
+          <option value="">Lade Senderliste…</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="timerTitleInput">Titel der Sendung</label>
+        <input type="text" id="timerTitleInput" placeholder="z. B. Tagesschau, Spielfilm, Doku">
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:2; min-width:190px;">
+          <label for="timerStartInput">Startzeit</label>
+          <input type="datetime-local" id="timerStartInput">
+        </div>
+        <div class="form-group" style="flex:1; min-width:110px;">
+          <label for="timerDurationInput">Dauer (Minuten)</label>
+          <input type="number" id="timerDurationInput" value="60" min="1" max="600">
+        </div>
+      </div>
+      <div>
+        <button type="button" class="primary" onclick="createTimer()">Aufnahme programmieren</button>
+      </div>
+
+      <h4 class="section-subhead">Geplante &amp; aktive Timer</h4>
+      <div id="timersList" class="item-list">
+        <p class="empty-msg">Lade Timer…</p>
+      </div>
+    </div>
+
+    <div class="channels-card">
+      <div class="card-header-row">
+        <h3>Gespeicherte Aufnahmen</h3>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="diskFreeBadge" class="tag neutral" title="Freier Speicher für Aufnahmen">Speicher: -</span>
+          <button type="button" class="secondary sm" onclick="loadRecordings()">Aktualisieren</button>
+        </div>
+      </div>
+      <p class="card-subtitle">Entschlüsselte Aufnahmen direkt im Browser abspielen oder als MP4 exportieren.</p>
+      <div id="recordingsList" class="item-list">
+        <p class="empty-msg">Lade Aufnahmen…</p>
+      </div>
+    </div>
+  </div>
+</section>

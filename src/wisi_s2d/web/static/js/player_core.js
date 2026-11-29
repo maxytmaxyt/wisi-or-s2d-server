@@ -1,0 +1,73 @@
+/**
+ * player_core.js – Stream-Wiedergabe, Moduswechsel & Zapping
+ */
+
+function buildStreamUrl(progIdx) {
+  const mode = document.getElementById('streamModeSelect')?.value || 'auto';
+  const base = `${window.location.origin}/api/stream/${progIdx}`;
+  if (mode === 'raw') return `${base}?raw=1`;
+  if (mode === '1') return `${base}?transcode=1`;
+  return base;
+}
+
+async function playChannel(progIdx, name, fta) {
+  const prevIdx = activeProgIdx;
+  activeProgIdx = progIdx;
+  activeChannelName = name;
+  activeChannelFta = Boolean(fta);
+
+  _setTextCached('playerChannelName', name);
+  const ftaBadge = document.getElementById('playerFtaBadge');
+  if (ftaBadge) { ftaBadge.className = 'tag ' + (fta ? 'fta' : 'enc'); ftaBadge.textContent = fta ? 'FTA' : 'Pay-TV'; }
+  _syncPlayerNowPlaying(currentChannels.find(c => c.prog_idx === progIdx));
+  try { localStorage.setItem('wisi_last_prog_idx', String(progIdx)); } catch (e) {}
+
+  const videoEl = document.getElementById('videoElement');
+  const streamUrl = buildStreamUrl(progIdx);
+  destroyMpegtsPlayer();
+  if (videoEl) { videoEl.removeAttribute('src'); videoEl.load(); }
+  setStandbyVisible(false);
+  setTimeshiftEnabled(true);
+  if (typeof updateActiveChannelRow === 'function') updateActiveChannelRow(prevIdx, activeProgIdx);
+
+  try { await ensureMpegtsLoaded(); } catch (err) { console.warn('[Player]', err); }
+  if (activeProgIdx !== progIdx || !videoEl) return;
+  _playerRetryCount = 0;
+
+  if (typeof mpegts !== 'undefined' && mpegts.getFeatureList().mseLivePlayback) {
+    player = mpegts.createPlayer(
+      { type: 'mse', isLive: true, url: streamUrl },
+      { enableWorker: true, lazyLoad: false, enableStashBuffer: true, stashInitialSize: 256 * 1024, liveBufferLatencyChasing: false, autoCleanupSourceBuffer: false, autoCleanupMaxBackwardDuration: 7200, autoCleanupMinBackwardDuration: 3600 }
+    );
+    player.on(mpegts.Events.ERROR, (type, detail, info) => {
+      if (info && info.code === 409) { showToast('Geplante Timer-Aufnahme läuft auf einem anderen Kanal.', 'error'); return; }
+      if (type === mpegts.ErrorTypes.NETWORK_ERROR && activeProgIdx === progIdx && _playerRetryCount < 3) {
+        _playerRetryCount += 1;
+        showToast(`Stream unterbrochen – Neuverbindung (${_playerRetryCount}/3)…`);
+        _playerRetryTimer = setTimeout(() => { if (activeProgIdx === progIdx) playChannel(progIdx, name, fta); }, 1200 * _playerRetryCount);
+      } else if (type === mpegts.ErrorTypes.MEDIA_ERROR || (detail && String(detail).includes('codec'))) {
+        showToast('Codec-Hinweis: Teste "Transcode (H.264)" oder "VLC".', 'error');
+      }
+    });
+    player.attachMediaElement(videoEl);
+    player.load();
+    player.play().catch(() => {});
+  } else {
+    videoEl.src = streamUrl;
+    videoEl.play().catch(() => {});
+  }
+  showToast('Kanal gewählt: ' + name);
+}
+
+function onStreamModeChange() {
+  try { const sel = document.getElementById('streamModeSelect'); if (sel) localStorage.setItem('wisi_stream_mode', sel.value); } catch (e) {}
+  if (activeProgIdx && activeProgIdx > 0) playChannel(activeProgIdx, activeChannelName, activeChannelFta);
+}
+
+function zapChannel(delta) {
+  const list = filteredChannels.length > 0 ? filteredChannels : currentChannels;
+  if (!list || list.length === 0) return;
+  const idx = list.findIndex(c => c.prog_idx === activeProgIdx);
+  const ch = list[idx < 0 ? 0 : (idx + delta + list.length) % list.length];
+  if (ch) playChannel(ch.prog_idx, ch.name, ch.fta);
+}

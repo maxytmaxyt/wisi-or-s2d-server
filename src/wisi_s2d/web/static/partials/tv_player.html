@@ -1,0 +1,77 @@
+<div class="player-card">
+  <div class="video-container">
+    <video id="videoElement" controls autoplay muted playsinline preload="none" data-mpegts-src="/static/mpegts.min.js"></video>
+    <div id="videoStandby" class="video-standby">
+      <div class="video-standby-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="7" width="20" height="15" rx="2" ry="2"/>
+          <polyline points="17 2 12 7 7 2"/>
+        </svg>
+      </div>
+      <strong>Bereit für Live-TV oder Aufnahmen</strong>
+      <span>Wähle rechts einen Sender aus oder starte eine gespeicherte Aufnahme.</span>
+    </div>
+  </div>
+
+  <div class="player-info">
+    <div class="player-title-row">
+      <div class="player-title-meta">
+        <div class="player-title">
+          <span id="playerChannelName">Kein Kanal aktiv</span>
+          <span id="playerFtaBadge" class="tag neutral">Bereit</span>
+          <span id="playerPipelineBadge" class="tag neutral" style="display:none;"></span>
+        </div>
+        <div id="playerNowPlaying" class="player-now-playing">Kein aktiver Stream</div>
+        <div id="playerEpgProgressWrap" class="player-epg-progress-wrap" style="display:none;">
+          <div id="playerEpgProgressBar" class="player-epg-progress-bar"></div>
+        </div>
+      </div>
+      <select id="streamModeSelect" class="stream-mode-select" aria-label="Stream-Modus" onchange="onStreamModeChange()">
+        <option value="auto" selected>Modus: Auto</option>
+        <option value="1">Transcode (H.264)</option>
+        <option value="raw">Raw MPEG-TS</option>
+      </select>
+    </div>
+
+    <div class="stream-metrics">
+      <div><span>Bitrate</span><strong id="metricBitrate">0 KB/s</strong></div>
+      <div><span>Empfangen</span><strong id="metricBytes">0.0 MB</strong></div>
+      <div><span>Laufzeit</span><strong id="metricDuration">00:00</strong></div>
+    </div>
+
+    <div id="timeshiftBar" class="timeshift-bar disabled-bar is-idle">
+      <div class="timeshift-top">
+        <div class="timeshift-status">
+          <span id="timeshiftBadge" class="tag fta">LIVE</span>
+          <span id="timeshiftDelayText" class="timeshift-delay">Live</span>
+        </div>
+        <button type="button" class="secondary sm" onclick="saveTimeshiftRecording()">Als Aufnahme sichern</button>
+      </div>
+      <div class="timeshift-slider-row">
+        <span class="timeshift-label">Puffer</span>
+        <input type="range" id="timeshiftSlider" min="0" max="100" value="100" aria-label="Timeshift-Position" oninput="onTimeshiftSliderChange(this.value)">
+        <button type="button" class="primary sm" onclick="timeshiftJumpToLive()">LIVE</button>
+      </div>
+      <div class="timeshift-controls">
+        <button type="button" class="secondary sm" onclick="timeshiftSeek(-60)">-60s</button>
+        <button type="button" class="secondary sm" onclick="timeshiftSeek(-30)">-30s</button>
+        <button type="button" class="secondary sm" onclick="timeshiftSeek(-10)">-10s</button>
+        <button type="button" id="btnTimeshiftPause" class="primary sm" onclick="timeshiftTogglePause()">Pause</button>
+        <button type="button" class="secondary sm" onclick="timeshiftSeek(10)">+10s</button>
+        <button type="button" class="secondary sm" onclick="timeshiftSeek(30)">+30s</button>
+        <button type="button" class="secondary sm" onclick="timeshiftSeek(60)">+60s</button>
+      </div>
+    </div>
+
+    <div class="player-actions">
+      <button type="button" class="secondary sm" onclick="zapChannel(-1)" title="Vorheriger Sender (↑)">◀ Zurück</button>
+      <button type="button" class="secondary sm" onclick="zapChannel(1)" title="Nächster Sender (↓)">Vor ▶</button>
+      <button type="button" class="secondary sm" onclick="stopStream()">Stopp</button>
+      <button type="button" id="btnRecPlayer" class="secondary sm" onclick="toggleRecording()">Aufnahme</button>
+      <button type="button" class="secondary sm" onclick="togglePip()" title="Bild-in-Bild">PiP</button>
+      <button type="button" class="secondary sm" onclick="toggleFullscreen()" title="Vollbild (F)">Vollbild</button>
+      <button type="button" class="secondary sm" onclick="copyStreamUrl()">URL kopieren</button>
+      <button type="button" class="secondary sm" onclick="openInVlc()">VLC</button>
+    </div>
+  </div>
+</div>

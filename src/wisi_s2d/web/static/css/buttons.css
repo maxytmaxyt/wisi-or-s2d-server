@@ -1,0 +1,113 @@
+button,
+.btn-like {
+  background: var(--primary);
+  color: hsl(222, 30%, 8%);
+  border: 1px solid transparent;
+  padding: 7px 13px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.btn-link {
+  text-decoration: none;
+  display: inline-flex;
+}
+
+button:hover:not(:disabled),
+.btn-like:hover {
+  background: var(--primary-hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.secondary,
+.btn-like.secondary {
+  background: var(--input-bg);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+button.secondary:hover:not(:disabled),
+.btn-like.secondary:hover {
+  background: var(--card-hover);
+  border-color: var(--border-strong);
+}
+
+button.danger {
+  background: var(--accent-danger);
+  color: #fff;
+}
+
+button.danger:hover:not(:disabled) {
+  background: hsl(0, 78%, 50%);
+}
+
+button.success {
+  background: var(--accent);
+  color: hsl(222, 30%, 8%);
+}
+
+button.success:hover:not(:disabled) {
+  background: hsl(152, 68%, 40%);
+}
+
+button.sm,
+.btn-like.sm {
+  padding: 5px 10px;
+  font-size: 0.75rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.badge.connected {
+  background: var(--accent-soft);
+  color: hsl(152, 72%, 62%);
+  border-color: hsla(152, 68%, 46%, 0.35);
+}
+
+.badge.disconnected {
+  background: var(--accent-danger-soft);
+  color: hsl(0, 84%, 72%);
+  border-color: hsla(0, 78%, 58%, 0.32);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag.fta { background: var(--accent-soft); color: hsl(152, 72%, 62%); }
+.tag.enc { background: var(--accent-danger-soft); color: hsl(0, 84%, 72%); }
+.tag.tv, .tag.scheduled { background: var(--primary-soft); color: var(--primary); }
+.tag.radio { background: var(--accent-warn-soft); color: hsl(38, 95%, 65%); }
+.tag.neutral { background: hsla(215, 25%, 60%, 0.16); color: var(--text-muted); }

@@ -1,0 +1,19 @@
+<section id="page-epg" class="page-section">
+  <div class="channels-card">
+    <div class="epg-toolbar">
+      <div>
+        <h3>Programmzeitschrift (EPG)</h3>
+        <p class="card-subtitle">Aktuelle und kommende Sendungen mit 1-Klick-Timerprogrammierung.</p>
+      </div>
+      <div class="epg-toolbar-actions">
+        <div class="search-input-wrap">
+          <input type="text" id="epgSearch" class="search-input" placeholder="Sendung oder Sender filtern…" aria-label="EPG durchsuchen" oninput="debouncedRenderEpg()">
+        </div>
+        <button type="button" id="btnRefreshEpg" class="primary sm" onclick="refreshEpg()">EPG laden</button>
+      </div>
+    </div>
+    <div id="epgGrid" class="epg-grid">
+      <p class="empty-msg">Lade EPG-Daten…</p>
+    </div>
+  </div>
+</section>

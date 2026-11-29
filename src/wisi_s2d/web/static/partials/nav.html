@@ -1,0 +1,25 @@
+<nav class="tabs" aria-label="Unterseiten">
+  <a href="/" class="tab-btn {{ACTIVE_TV}}" {{ARIA_TV}}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+    <span>Live TV</span>
+    <span id="tabCountChannels" class="tab-count">0</span>
+  </a>
+  <a href="/epg" class="tab-btn {{ACTIVE_EPG}}" {{ARIA_EPG}}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    <span>EPG</span>
+    <span id="tabCountEpg" class="tab-count">0</span>
+  </a>
+  <a href="/tuner" class="tab-btn {{ACTIVE_TUNER}}" {{ARIA_TUNER}}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <span>Tuner</span>
+  </a>
+  <a href="/recordings" class="tab-btn {{ACTIVE_RECORDINGS}}" {{ARIA_RECORDINGS}}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+    <span>Aufnahmen</span>
+    <span id="tabRecBadge" class="tab-count" style="display:none;">REC</span>
+  </a>
+  <a href="/system" class="tab-btn {{ACTIVE_SYSTEM}}" {{ARIA_SYSTEM}}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+    <span>System</span>
+  </a>
+</nav>

@@ -20,8 +20,6 @@ import webbrowser
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
-from starlette.requests import Request
-from starlette.responses import HTMLResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -62,38 +60,27 @@ from .api_stream import (
     api_stream_video,
 )
 from .log_buffer import install_ring_handler
-from .state import INDEX_HTML_PATH, STATIC_DIR, manager
+from .pages import page_epg, page_recordings, page_system, page_tuner, page_tv, render_page
+from .state import STATIC_DIR, manager
 
 install_ring_handler()
 log = logging.getLogger("wisi.ui.app")
 
-# HTML-Vorlage laden
-if INDEX_HTML_PATH.is_file():
-    _HTML_PAGE = INDEX_HTML_PATH.read_text(encoding="utf-8")
-else:
-    _HTML_PAGE = "<h1>WISI Control Center</h1><p>index.html nicht gefunden.</p>"
-
-
-async def index(request: Request) -> HTMLResponse:
-    """Liefert die Benutzeroberfläche aus mit automatischem Cache-Busting."""
-    raw = INDEX_HTML_PATH.read_text(encoding="utf-8") if INDEX_HTML_PATH.is_file() else _HTML_PAGE
-    v_param = f"?v={int(time.time())}"
-    raw = raw.replace(".js\"", f".js{v_param}\"").replace(".css\"", f".css{v_param}\"")
-    return HTMLResponse(
-        raw,
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        },
-    )
+# Gerenderte Startseite und Alias für Rückwärtskompatibilität
+_HTML_PAGE = render_page("tv")
+index = page_tv
 
 
 # ---------------------------------------------------------------------------
 # Starlette Routing
 # ---------------------------------------------------------------------------
 routes = [
-    Route("/", endpoint=index, methods=["GET"]),
+    Route("/", endpoint=page_tv, methods=["GET"]),
+    Route("/tv", endpoint=page_tv, methods=["GET"]),
+    Route("/epg", endpoint=page_epg, methods=["GET"]),
+    Route("/tuner", endpoint=page_tuner, methods=["GET"]),
+    Route("/recordings", endpoint=page_recordings, methods=["GET"]),
+    Route("/system", endpoint=page_system, methods=["GET"]),
     Route("/playlist.m3u", endpoint=api_playlist_m3u, methods=["GET"]),
     Route("/api/status", endpoint=api_status, methods=["GET"]),
     Route("/api/connect", endpoint=api_connect, methods=["POST"]),

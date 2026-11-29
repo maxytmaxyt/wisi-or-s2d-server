@@ -1,0 +1,76 @@
+:root {
+  --bg: hsl(222, 24%, 8%);
+  --bg-header: hsl(222, 24%, 10%);
+  --card: hsl(222, 21%, 12.5%);
+  --card-subtle: hsl(222, 22%, 10%);
+  --card-hover: hsl(222, 20%, 16%);
+  --input-bg: hsl(222, 22%, 15%);
+  --border: hsla(215, 28%, 72%, 0.11);
+  --border-strong: hsla(215, 28%, 72%, 0.24);
+  --text: hsl(214, 32%, 93%);
+  --text-muted: hsl(215, 18%, 64%);
+  --text-dim: hsl(215, 15%, 48%);
+  --primary: hsl(199, 89%, 56%);
+  --primary-hover: hsl(199, 92%, 48%);
+  --primary-soft: hsla(199, 89%, 56%, 0.14);
+  --accent: hsl(152, 68%, 46%);
+  --accent-soft: hsla(152, 68%, 46%, 0.15);
+  --accent-danger: hsl(0, 78%, 58%);
+  --accent-danger-soft: hsla(0, 78%, 58%, 0.16);
+  --accent-warn: hsl(38, 92%, 55%);
+  --accent-warn-soft: hsla(38, 92%, 55%, 0.15);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 6px 18px -10px rgba(0, 0, 0, 0.45);
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  color-scheme: dark;
+  scrollbar-color: hsla(215, 20%, 60%, 0.28) transparent;
+  scrollbar-width: thin;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+main {
+  flex: 1;
+  padding: 18px 22px;
+  max-width: 1520px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.empty-msg {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  padding: 10px 0;
+}
