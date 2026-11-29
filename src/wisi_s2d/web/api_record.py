@@ -308,6 +308,7 @@ async def api_timers_create(request: Request) -> JSONResponse:
         title = str(body.get("title", "")).strip()
         start_time = float(body.get("start_time", 0))
         duration_minutes = int(body.get("duration_minutes", 60))
+        repeat = str(body.get("repeat", "once")).strip().lower()
     except Exception as e:
         return JSONResponse({"success": False, "message": f"Ungültige Parameter: {e}"}, status_code=400)
 
@@ -317,6 +318,7 @@ async def api_timers_create(request: Request) -> JSONResponse:
         title=title,
         start_time=start_time,
         duration_minutes=duration_minutes,
+        repeat=repeat,
     )
     return JSONResponse({"success": ok, "message": msg, "timer": entry.to_dict() if entry else None})
 

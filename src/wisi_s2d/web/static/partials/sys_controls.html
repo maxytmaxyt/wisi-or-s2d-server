@@ -1,0 +1,24 @@
+<div class="grid-2">
+  <div class="channels-card">
+    <h3>App-Proxy, SAT&gt;IP &amp; Telemetrie</h3>
+    <p class="card-subtitle">Live-Steuerung für Virtuellen Dongle-Proxy, SAT&gt;IP-Tuner und Prometheus.</p>
+    <div id="satipStatusSummary" class="item-row-sub" style="margin-bottom:10px;">SAT&gt;IP: Lade Status…</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="secondary sm" onclick="toggleProxy(true)">App-Proxy Start</button>
+      <button type="button" class="secondary sm" onclick="toggleProxy(false)">App-Proxy Stop</button>
+      <button type="button" class="danger sm" onclick="disconnectProxyClient()">App-Client trennen</button>
+      <a href="/satip/desc.xml" target="_blank" class="btn-link"><span class="btn-like secondary sm">SAT&gt;IP XML</span></a>
+      <a href="/metrics" target="_blank" class="btn-link"><span class="btn-like secondary sm">/metrics</span></a>
+    </div>
+  </div>
+
+  <div class="channels-card">
+    <h3>Server Self-Update (Git)</h3>
+    <p class="card-subtitle">Prüft auf neue Versionen und führt <code>update.sh</code> sicher im Hintergrund aus.</p>
+    <div id="updateStatusBox" class="item-row-sub" style="margin-bottom:10px;">Klicke auf "Nach Updates suchen".</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="secondary sm" onclick="checkForUpdates()">Nach Updates suchen</button>
+      <button type="button" class="primary sm" id="btnRunUpdate" onclick="triggerSelfUpdate()">Update starten</button>
+    </div>
+  </div>
+</div>

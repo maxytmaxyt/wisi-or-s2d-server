@@ -20,11 +20,13 @@ async function loadTimers() {
     };
     div.innerHTML = data.timers.map(t => {
       const [badgeCls, badgeText] = statusMap[t.status] || ['scheduled', 'Geplant'];
+      const repMap = { daily: ' · Täglich', weekly: ' · Wöchentlich' };
+      const repLabel = repMap[t.repeat] || '';
       return `
         <div class="item-row">
           <div>
             <div class="item-row-title"><span>${escapeHtml(t.title)}</span><span class="tag ${badgeCls}">${badgeText}</span></div>
-            <div class="item-row-sub">${escapeHtml(t.channel_name)} · Start: ${escapeHtml(t.start_str)} · ${escapeHtml(t.duration_minutes)} Min</div>
+            <div class="item-row-sub">${escapeHtml(t.channel_name)} · Start: ${escapeHtml(t.start_str)} · ${escapeHtml(t.duration_minutes)} Min${escapeHtml(repLabel)}</div>
           </div>
           <div class="item-row-actions"><button class="danger sm" onclick="deleteTimer('${escapeHtml(t.id)}')">Löschen</button></div>
         </div>`;
@@ -64,6 +66,7 @@ async function createTimer() {
   const title = document.getElementById('timerTitleInput').value.trim();
   const startVal = document.getElementById('timerStartInput').value;
   const dur = parseInt(document.getElementById('timerDurationInput').value, 10) || 60;
+  const repeat = document.getElementById('timerRepeatSelect')?.value || 'once';
   if (isNaN(progIdx)) { showToast('Bitte einen Sender auswählen.', 'error'); return; }
   if (!startVal) { showToast('Bitte eine Startzeit angeben.', 'error'); return; }
   const startTs = new Date(startVal).getTime() / 1000;
@@ -72,7 +75,7 @@ async function createTimer() {
   try {
     const res = await fetch('/api/timers', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prog_idx: progIdx, title: title || 'Aufnahme', start_time: startTs, duration_minutes: dur }),
+      body: JSON.stringify({ prog_idx: progIdx, title: title || 'Aufnahme', start_time: startTs, duration_minutes: dur, repeat }),
     });
     const data = await res.json();
     showToast(data.message, data.success ? 'success' : 'error');

@@ -93,3 +93,24 @@ select:focus {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
+
+input[type="password"] {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  color: #fff;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font);
+  font-size: 0.82rem;
+  width: 100%;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  color: var(--text);
+  cursor: pointer;
+}

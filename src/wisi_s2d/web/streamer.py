@@ -17,11 +17,14 @@ from ..protocol.keepalive import _keepalive_worker
 from ..core.models import Channel, ServiceEntry
 from ..protocol import protocol
 from ..core.scan import fetch_dongle_info
+from .auto_timers import AutoTimerManager
 from .channels_mgr import ChannelManager
 from .dongle_proxy import DongleProxyServer
 from .playlist import generate_m3u_playlist
+from .satip import SatIpServer
 from .scanner import TunerScanner
 from .scheduler import RECORDINGS_DIR, TIMERS_FILE, RecordingScheduler, TimerEntry
+from .settings_mgr import SettingsManager
 from .stream_engine import StreamEngine
 
 log = logging.getLogger("wisi.ui.streamer")
@@ -56,11 +59,15 @@ class DongleManager:
         self._reconnect_stop = threading.Event()
 
         # Subsysteme
+        self.settings_mgr = SettingsManager()
         self.ch_mgr = ChannelManager(self)
         self.scheduler = RecordingScheduler(self)
+        self.auto_timers = AutoTimerManager(self)
+        self.ch_mgr.on_epg_updated = lambda: self.auto_timers.scan_epg_and_schedule()
         self.scanner = TunerScanner(self)
         self.engine = StreamEngine(self)
         self.dongle_proxy: DongleProxyServer | None = None
+        self.satip_server: SatIpServer | None = None
 
     def start_dongle_proxy(self, bind_host: str = "0.0.0.0") -> bool:
         """Startet den Virtuellen WISI-Dongle-Proxy (TCP 8802 / UDP 8800) für App-Clients."""
@@ -72,6 +79,11 @@ class DongleManager:
         """Stoppt den Virtuellen Dongle-Proxy sauber."""
         if self.dongle_proxy is not None:
             self.dongle_proxy.stop()
+
+    def disconnect_dongle_proxy_clients(self) -> int:
+        if self.dongle_proxy is None:
+            return 0
+        return self.dongle_proxy.disconnect_clients()
 
     def get_dongle_proxy_status(self) -> dict[str, Any]:
         """Liefert den aktuellen Status des Virtuellen Dongle-Proxys."""
@@ -92,6 +104,23 @@ class DongleManager:
                 "last_error": "",
             }
         return self.dongle_proxy.get_status()
+
+    def start_satip(self, bind_host: str = "0.0.0.0", http_port: int = 8888, rtsp_port: int = 554) -> bool:
+        if self.satip_server is None:
+            self.satip_server = SatIpServer(self, bind_host=bind_host, rtsp_port=rtsp_port, http_port=http_port)
+        return self.satip_server.start()
+
+    def stop_satip(self) -> None:
+        if self.satip_server is not None:
+            self.satip_server.stop()
+
+    def is_satip_streaming(self) -> bool:
+        return self.satip_server is not None and self.satip_server.is_streaming()
+
+    def get_satip_status(self) -> dict[str, Any]:
+        if self.satip_server is None:
+            return {"running": False, "rtsp_port": 0, "ssdp_active": False, "active_sessions": 0, "sessions": [], "rtp_packets": 0, "last_error": ""}
+        return self.satip_server.get_status()
 
     # -------------------------------------------------------------------------
     # Delegierte Eigenschaften & Methoden (Kanäle & EPG)
@@ -197,9 +226,14 @@ class DongleManager:
         return self.scheduler.delete_recording(filename)
 
     def add_timer(
-        self, prog_idx: int, title: str = "", start_time: float = 0.0, duration_minutes: int = 60
+        self,
+        prog_idx: int,
+        title: str = "",
+        start_time: float = 0.0,
+        duration_minutes: int = 60,
+        repeat: str = "once",
     ) -> tuple[bool, str, TimerEntry | None]:
-        return self.scheduler.add_timer(prog_idx, title, start_time, duration_minutes)
+        return self.scheduler.add_timer(prog_idx, title, start_time, duration_minutes, repeat=repeat)
 
     def delete_timer(self, timer_id: str) -> tuple[bool, str]:
         return self.scheduler.delete_timer(timer_id)
@@ -231,8 +265,14 @@ class DongleManager:
     def stop_scan(self) -> tuple[bool, str]:
         return self.scanner.stop_scan()
 
-    def generate_m3u(self, base_url: str) -> str:
-        return generate_m3u_playlist(self.channels, self.services, base_url)
+    def generate_m3u(self, base_url: str, only_favorites: bool = False) -> str:
+        return generate_m3u_playlist(
+            self.channels,
+            self.services,
+            base_url,
+            favorites=self.ch_mgr.favorites,
+            only_favorites=only_favorites,
+        )
 
     # -------------------------------------------------------------------------
     # Verbindung
@@ -291,6 +331,7 @@ class DongleManager:
         self._signal_stop.clear()
         self._signal_thread = threading.Thread(target=self._signal_monitor_loop, daemon=True)
         self._signal_thread.start()
+        self.ch_mgr.start_idle_epg_crawler()
 
         return True, "Erfolgreich verbunden"
 
@@ -343,6 +384,7 @@ class DongleManager:
         self._reconnect_thread.start()
 
     def _disconnect_internal(self) -> None:
+        self.ch_mgr.stop_idle_epg_crawler()
         self.stop_stream()
         self.scanner.stop_monitor()
         self._signal_stop.set()

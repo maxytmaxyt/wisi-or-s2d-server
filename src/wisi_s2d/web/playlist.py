@@ -13,9 +13,12 @@ def generate_m3u_playlist(
     channels: list[Channel],
     services: list[ServiceEntry],
     base_url: str,
+    favorites: set[int] | None = None,
+    only_favorites: bool = False,
 ) -> str:
-    """Erzeugt eine vollständige M3U8/M3U Playlist mit Streaming-URLs."""
+    """Erzeugt eine vollständige M3U8/M3U Playlist mit Streaming-URLs (optional ?fav=1)."""
     lines = ["#EXTM3U"]
+    fav_set = favorites or set()
     channels_to_export = channels or [
         Channel(
             prog_idx=s.prog_idx,
@@ -32,8 +35,10 @@ def generate_m3u_playlist(
         for s in services
     ]
     for ch in sorted(channels_to_export, key=lambda c: (c.lcn if c.lcn > 0 else 999999, c.name.lower())):
+        if only_favorites and ch.prog_idx not in fav_set:
+            continue
         tvg_id = f"wisi.{ch.service_id}"
-        group = "Radio" if ch.is_radio else "Fernsehen"
+        group = "Favoriten" if (fav_set and ch.prog_idx in fav_set and not only_favorites) else ("Radio" if ch.is_radio else "Fernsehen")
         lines.append(
             f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{ch.name}" '
             f'tvg-chno="{ch.lcn}" group-title="{group}",{ch.name}'

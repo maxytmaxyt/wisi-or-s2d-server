@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -34,17 +35,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Virtuellen Dongle-Proxy (TCP 8802 / UDP 8800 für TV2Smart/WISI App) deaktivieren",
     )
+    parser.add_argument(
+        "--no-satip",
+        action="store_true",
+        help="SAT>IP-Server (SSDP + RTSP/RTP) beim Start deaktivieren",
+    )
+    parser.add_argument(
+        "--password",
+        default=None,
+        help="Optionales UI-Passwort für Zugriff außerhalb des geschützten LANs",
+    )
     args = parser.parse_args(argv)
 
+    if args.password:
+        os.environ["WISI_UI_PASSWORD"] = str(args.password)
+
     try:
-        run_ui(
-            host=args.host,
-            port=args.port,
-            dongle_ip=args.ip,
-            open_browser=not args.no_browser,
-            auto_connect=args.auto_connect,
-            dongle_proxy=not args.no_dongle_proxy,
-        )
+        if args.no_satip:
+            run_ui(
+                host=args.host,
+                port=args.port,
+                dongle_ip=args.ip,
+                open_browser=not args.no_browser,
+                auto_connect=args.auto_connect,
+                dongle_proxy=not args.no_dongle_proxy,
+                satip=False,
+            )
+        else:
+            run_ui(
+                host=args.host,
+                port=args.port,
+                dongle_ip=args.ip,
+                open_browser=not args.no_browser,
+                auto_connect=args.auto_connect,
+                dongle_proxy=not args.no_dongle_proxy,
+            )
         return 0
     except (KeyboardInterrupt, SystemExit):
         return 0

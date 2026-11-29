@@ -6,6 +6,7 @@ durch (inkl. Live-Now/Next-Auswertung) und cacht die Ergebnisse in epg.json.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 import json
 import logging
@@ -15,7 +16,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..cli import epg as epg_module
-from ..core.channels import channels_to_services, fetch_channel_list
+from ..core.channels import channels_to_services, fetch_bouquets, fetch_channel_list, set_channel_lcn
 from ..core.models import FALLBACK_SERVICE, Channel, ServiceEntry
 from .scheduler import RECORDINGS_DIR
 
@@ -70,10 +71,15 @@ class ChannelManager:
         self.channels: list[Channel] = []
         self.services: list[ServiceEntry] = []
         self.epg_data: dict[int, list[dict]] = {}
+        self.bouquets: list[dict[str, object]] = []
         self.favorites: set[int] = set()
         self._epg_attempted: dict[int, float] = {}
+        self._epg_desc_cache: dict[tuple[int, int], str] = {}
         self._epg_lock = threading.Lock()
         self._fav_lock = threading.Lock()
+        self._crawler_stop = threading.Event()
+        self._crawler_thread: threading.Thread | None = None
+        self.on_epg_updated: Callable[[], Any] | None = None
         self._load_cached_epg()
         self._load_favorites()
 
@@ -257,9 +263,134 @@ class ChannelManager:
             with self._epg_lock:
                 self.epg_data.update(epg_results)
                 self._save_epg_locked()
+            if epg_results and self.on_epg_updated is not None:
+                try:
+                    self.on_epg_updated()
+                except Exception as exc:
+                    log.debug("Auto-Timer EPG-Callback Fehler: %s", exc)
         except Exception as e:
             log.warning("EPG-Aktualisierung fehlgeschlagen: %s", e)
         return self.epg_data
+
+    def get_event_description(self, prog_idx: int, event_id: int = 0) -> str:
+        """Lädt und cacht die EPG-Langbeschreibung (0xF6/0x35 + 0x36) für ein Event."""
+        key = (prog_idx, event_id)
+        with self._epg_lock:
+            cached = self._epg_desc_cache.get(key)
+        if cached:
+            return cached
+        sock = self.manager.tcp_sock
+        if not sock:
+            return ""
+        try:
+            desc = epg_module.fetch_event_description(sock, self.manager.lock, prog_idx, event_id)
+            if desc:
+                with self._epg_lock:
+                    self._epg_desc_cache[key] = desc
+            return desc
+        except Exception as exc:
+            log.debug("EPG-Detailabruf fehlgeschlagen (%s/%s): %s", prog_idx, event_id, exc)
+            return ""
+
+    def refresh_bouquets(self) -> list[dict[str, object]]:
+        """Lädt Bouquet-/Favoritengruppen vom Dongle (0xF6/0x22+0x23)."""
+        sock = self.manager.tcp_sock
+        if not sock:
+            return self.bouquets
+        try:
+            items = fetch_bouquets(sock, self.manager.lock)
+            if items:
+                self.bouquets = items
+        except Exception as exc:
+            log.debug("Bouquet-Abruf fehlgeschlagen: %s", exc)
+        return self.bouquets
+
+    def set_lcn(self, prog_idx: int, lcn_num: int) -> tuple[bool, str]:
+        """Aktualisiert die LCN-Nummer eines Senders auf dem Dongle (0xF6/0x37)."""
+        sock = self.manager.tcp_sock
+        if not sock:
+            return False, "Nicht mit dem Dongle verbunden"
+        try:
+            ok = set_channel_lcn(sock, self.manager.lock, prog_idx, lcn_num)
+            if ok:
+                for ch in self.channels:
+                    if ch.prog_idx == prog_idx:
+                        ch.lcn = lcn_num
+                return True, f"LCN für Kanal {prog_idx} auf {lcn_num} gesetzt"
+            return False, "Dongle hat LCN-Änderung abgelehnt"
+        except Exception as exc:
+            return False, f"Fehler beim Setzen der LCN: {exc}"
+
+    def _is_idle_for_epg_crawl(self) -> bool:
+        if not self.manager.tcp_sock or not self.services or not self.manager.signal_locked:
+            return False
+        if self.manager.recording_active or self.manager.scanner.scan_in_progress:
+            return False
+        if self.manager.engine.active_service is not None:
+            return False
+        if self.manager.get_dongle_proxy_status().get("streaming"):
+            return False
+        is_satip = getattr(self.manager, "is_satip_streaming", None)
+        if callable(is_satip) and is_satip():
+            return False
+        return True
+
+    def crawl_next_idle_epg(self) -> bool:
+        """Lädt genau einen unvollständigen/veralteten Sender im Idle-Betrieb nach."""
+        if not self._is_idle_for_epg_crawl():
+            return False
+        now = time.monotonic()
+        target: ServiceEntry | None = None
+        with self._epg_lock:
+            for svc in self.services:
+                if svc.service_id <= 0:
+                    continue
+                last_try = self._epg_attempted.get(svc.service_id, 0.0)
+                has_events = bool(self.epg_data.get(svc.service_id))
+                if not has_events and (now - last_try) >= 1800.0:
+                    target = svc
+                    self._epg_attempted[svc.service_id] = now
+                    break
+                if has_events and (now - last_try) >= 7200.0:
+                    target = svc
+                    self._epg_attempted[svc.service_id] = now
+                    break
+        if target is None:
+            return False
+        sock = self.manager.tcp_sock
+        if not sock:
+            return False
+        try:
+            events = epg_module._fetch_epg_for_service(sock, self.manager.lock, target)
+            if events:
+                with self._epg_lock:
+                    self.epg_data[target.service_id] = events
+                    self._save_epg_locked()
+                if self.on_epg_updated is not None:
+                    self.on_epg_updated()
+                log.debug("Idle-EPG aktualisiert: %s (%d Events)", target.name, len(events))
+                return True
+        except Exception as exc:
+            log.debug("Idle-EPG-Crawler Fehler (%s): %s", target.name, exc)
+        return False
+
+    def start_idle_epg_crawler(self, interval_sec: float = 20.0) -> None:
+        if self._crawler_thread and self._crawler_thread.is_alive():
+            return
+        self._crawler_stop.clear()
+
+        def _loop() -> None:
+            while not self._crawler_stop.wait(interval_sec):
+                self.crawl_next_idle_epg()
+
+        self._crawler_thread = threading.Thread(target=_loop, name="wisi-idle-epg", daemon=True)
+        self._crawler_thread.start()
+
+    def stop_idle_epg_crawler(self) -> None:
+        self._crawler_stop.set()
+        if self._crawler_thread and threading.current_thread() is not self._crawler_thread:
+            self._crawler_thread.join(timeout=1.5)
+            self._crawler_thread = None
 
     def ensure_epg_for_service_async(self, svc: ServiceEntry) -> None:
         """Lädt EPG für einen einzelnen laufenden Sender im Hintergrund, falls fehlend oder veraltet."""

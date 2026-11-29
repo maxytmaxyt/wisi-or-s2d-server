@@ -62,6 +62,7 @@ async def api_status(request: Request) -> JSONResponse:
             "timer_id": manager.active_timer_id,
         },
         "scan": dict(manager.scan_status),
+        "satip": manager.get_satip_status(),
         "channels_count": len(manager.channels),
         "epg_count": len(manager.epg_data),
         "favorites_count": len(manager.ch_mgr.favorites),
@@ -312,13 +313,15 @@ async def api_logs(request: Request) -> JSONResponse:
 
 
 async def api_playlist_m3u(request: Request) -> Response:
-    """Generiert eine vollständige M3U-Playlist für VLC, Kodi, Apple TV etc."""
+    """Generiert eine vollständige M3U-Playlist (oder mit ?fav=1 nur Favoriten)."""
     base_url = str(request.base_url)
-    m3u_text = manager.generate_m3u(base_url)
+    only_fav = request.query_params.get("fav", "").lower() in ("1", "true", "yes")
+    m3u_text = manager.generate_m3u(base_url, only_favorites=only_fav)
+    filename = "wisi_favorites.m3u" if only_fav else "wisi_channels.m3u"
     return Response(
         m3u_text,
         media_type="application/x-mpegurl",
-        headers={"Content-Disposition": 'attachment; filename="wisi_channels.m3u"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

@@ -36,6 +36,7 @@ class TimerEntry:
     duration_minutes: int
     status: str            # "scheduled", "recording", "completed", "failed", "cancelled", "expired"
     filename: str = ""
+    repeat: str = "once"   # "once" | "daily" | "weekly"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +49,7 @@ class TimerEntry:
             "duration_minutes": self.duration_minutes,
             "status": self.status,
             "filename": self.filename,
+            "repeat": self.repeat,
         }
 
 
@@ -90,6 +92,9 @@ class RecordingScheduler:
                         if status == "recording":
                             status = "completed" if now >= start_t + dur_m * 60 else "failed"
                             changed = True
+                        rep = str(item.get("repeat", "once"))
+                        if rep not in ("once", "daily", "weekly"):
+                            rep = "once"
                         self.timers.append(TimerEntry(
                             id=str(item["id"]),
                             prog_idx=int(item["prog_idx"]),
@@ -99,6 +104,7 @@ class RecordingScheduler:
                             duration_minutes=dur_m,
                             status=status,
                             filename=str(item.get("filename", "")),
+                            repeat=rep,
                         ))
                     except (KeyError, TypeError, ValueError) as item_err:
                         log.warning("Überspringe ungültigen Timer-Eintrag: %s", item_err)
@@ -135,10 +141,17 @@ class RecordingScheduler:
                         end_t = active.start_time + (active.duration_minutes * 60)
                         if now >= end_t:
                             log.info("Geplanter Timer beendet: %s", active.title)
-                            self.stop_recording()
+                            self.stop_recording(run_postprocess=False)
                             active.status = "completed"
                             self.active_timer_id = None
+                            self._schedule_next_repeat_locked(active)
                             self._save_timers()
+                            self._spawn_postprocess(
+                                RECORDINGS_DIR / active.filename if active.filename else None,
+                                title=active.title,
+                                channel_name=active.channel_name,
+                                start_time=active.start_time,
+                            )
                     else:
                         self.active_timer_id = None
 
@@ -222,13 +235,65 @@ class RecordingScheduler:
             except OSError as e:
                 return False, f"Konnte Datei nicht öffnen: {e}"
 
-    def stop_recording(self) -> tuple[bool, str]:
+    def _spawn_postprocess(
+        self,
+        rec_path: Path | None,
+        title: str = "",
+        channel_name: str = "",
+        start_time: float = 0.0,
+    ) -> None:
+        settings_mgr = getattr(self.manager, "settings_mgr", None)
+        if rec_path is None or settings_mgr is None or not rec_path.is_file():
+            return
+
+        def _worker() -> None:
+            from .postprocess import run_postprocessing
+
+            try:
+                run_postprocessing(
+                    rec_path,
+                    settings_mgr,
+                    title=title,
+                    channel_name=channel_name,
+                    start_time=start_time,
+                    active_path=self.recording_path,
+                )
+            except Exception as exc:
+                log.debug("Post-Processing Fehler: %s", exc)
+
+        threading.Thread(target=_worker, name="wisi-postprocess", daemon=True).start()
+
+    def _schedule_next_repeat_locked(self, completed: TimerEntry) -> None:
+        if completed.repeat not in ("daily", "weekly"):
+            return
+        delta = 86400 if completed.repeat == "daily" else 7 * 86400
+        next_start = completed.start_time + delta
+        next_end = next_start + completed.duration_minutes * 60
+        for existing in self.timers:
+            if existing.status not in ("scheduled", "recording"):
+                continue
+            ex_end = existing.start_time + existing.duration_minutes * 60
+            if next_start < ex_end and next_end > existing.start_time:
+                return
+        self.timers.append(TimerEntry(
+            id=str(uuid.uuid4())[:8],
+            prog_idx=completed.prog_idx,
+            channel_name=completed.channel_name,
+            title=completed.title,
+            start_time=next_start,
+            duration_minutes=completed.duration_minutes,
+            status="scheduled",
+            repeat=completed.repeat,
+        ))
+
+    def stop_recording(self, run_postprocess: bool = True) -> tuple[bool, str]:
         with self._rec_lock:
             if not self.recording_active:
                 return False, "Keine Aufnahme aktiv"
 
             self.recording_active = False
             path = self.recording_path
+            self.recording_path = None
             if self.recording_file:
                 try:
                     self.recording_file.flush()
@@ -241,6 +306,14 @@ class RecordingScheduler:
             mb = self.recording_bytes / 1_048_576
             msg = f"Aufnahme beendet: {path.name if path else ''} ({mb:.1f} MB in {dur:.0f} s)"
             log.info(msg)
+            if run_postprocess and path is not None:
+                svc_name = self.manager.active_service.name if self.manager.active_service else ""
+                self._spawn_postprocess(
+                    path,
+                    title=path.stem,
+                    channel_name=svc_name,
+                    start_time=self.recording_start_time,
+                )
             return True, msg
 
     def list_recordings(self) -> list[dict[str, Any]]:
@@ -257,6 +330,8 @@ class RecordingScheduler:
                 "size_mb": round(stat.st_size / 1_048_576, 2),
                 "created": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
                 "path": str(p.resolve()),
+                "has_nfo": p.with_suffix(".nfo").is_file(),
+                "has_thumb": p.with_suffix(".jpg").is_file(),
             })
         files.sort(key=lambda x: str(x["created"]), reverse=True)
         return files
@@ -282,11 +357,13 @@ class RecordingScheduler:
         title: str = "",
         start_time: float = 0.0,
         duration_minutes: int = 60,
+        repeat: str = "once",
     ) -> tuple[bool, str, TimerEntry | None]:
         if start_time <= 0:
             start_time = time.time()
         if duration_minutes <= 0:
             duration_minutes = 60
+        rep = repeat if repeat in ("once", "daily", "weekly") else "once"
 
         ch_name = "Unbekannt"
         for ch in self.manager.channels:
@@ -324,6 +401,7 @@ class RecordingScheduler:
             start_time=start_time,
             duration_minutes=duration_minutes,
             status="scheduled",
+            repeat=rep,
         )
         with self.timers_lock:
             self.timers.append(entry)

@@ -56,8 +56,12 @@ function renderEpg() {
               <div class="epg-event-meta">
                 <div class="epg-time">${escapeHtml(dateFmt.display)} · ${escapeHtml(timeRange)} (${escapeHtml(ev.duration)})</div>
                 <div class="epg-title">${escapeHtml(ev.title)}</div>
+                <div class="epg-desc-box" style="display:none;"></div>
               </div>
-              <button type="button" class="secondary sm" data-epg-sid="${escapeHtml(sid)}" data-epg-ch="${escapeHtml(ch.name)}" data-epg-title="${escapeHtml(ev.title)}" data-epg-date="${escapeHtml(ev.date)}" data-epg-time="${escapeHtml(ev.time)}" data-epg-dur="${escapeHtml(ev.duration)}" onclick="scheduleFromEpgButton(this)">Aufnehmen</button>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button type="button" class="secondary sm" data-epg-prog="${escapeHtml(ch.prog_idx || 0)}" data-epg-evt="${escapeHtml(ev.event_id || 0)}" onclick="showEpgDetail(this)">Details</button>
+                <button type="button" class="secondary sm" data-epg-sid="${escapeHtml(sid)}" data-epg-ch="${escapeHtml(ch.name)}" data-epg-title="${escapeHtml(ev.title)}" data-epg-date="${escapeHtml(ev.date)}" data-epg-time="${escapeHtml(ev.time)}" data-epg-dur="${escapeHtml(ev.duration)}" onclick="scheduleFromEpgButton(this)">Aufnehmen</button>
+              </div>
             </div>`;
         }).join('')}
       </div>`);

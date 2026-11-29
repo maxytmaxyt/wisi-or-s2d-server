@@ -86,3 +86,11 @@
   font-size: 0.82rem;
   color: #fff;
 }
+
+.epg-desc-box {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}

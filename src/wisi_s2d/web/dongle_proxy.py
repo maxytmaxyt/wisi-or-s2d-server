@@ -216,6 +216,23 @@ class DongleProxyServer:
             self._active_channel = ""
             self._kbps = 0.0
 
+    def disconnect_clients(self) -> int:
+        """Trennt verbundene App-Clients sauber, ohne den Proxy-Listener zu beenden."""
+        with self._state_lock:
+            clients = list(self._tcp_clients.keys())
+            self._tcp_clients.clear()
+            self._client_ip = ""
+            self._last_udp_client = None
+            self._active_prog_idx = 0
+            self._active_channel = ""
+            self._kbps = 0.0
+        for cs in clients:
+            try:
+                cs.close()
+            except OSError:
+                pass
+        return len(clients)
+
     def get_status(self) -> dict[str, Any]:
         """Liefert den aktuellen Status des Virtuellen Dongle-Proxys für /api/status."""
         with self._state_lock:

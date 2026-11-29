@@ -1,0 +1,337 @@
+"""Tests für die aus ROADMAP.md umgesetzten Software-Funktionen."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import queue
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from wisi_s2d.cli import epg as epg_cli
+from wisi_s2d.core.channels import fetch_bouquets, parse_bouquet_xml, set_channel_lcn
+from wisi_s2d.core.models import Channel, ServiceEntry
+from wisi_s2d.protocol import protocol
+from wisi_s2d.web.app import app
+from wisi_s2d.web.auto_timers import AutoTimerManager
+from wisi_s2d.web.postprocess import enforce_disk_quota, write_nfo_sidecar
+from wisi_s2d.web.satip import SatIpServer, build_rtp_packet, build_satip_description_xml
+from wisi_s2d.web.scheduler import TimerEntry
+from wisi_s2d.web.settings_mgr import SettingsManager
+from wisi_s2d.web.state import manager
+
+
+async def _asgi_request(
+    method: str,
+    target: str,
+    body: bytes = b"",
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    path, _, qs = target.partition("?")
+    sent = False
+
+    async def receive() -> dict[str, object]:
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    status = 500
+    resp_headers: dict[str, str] = {}
+    chunks: list[bytes] = []
+
+    async def send(msg: dict[str, object]) -> None:
+        nonlocal status, resp_headers
+        if msg["type"] == "http.response.start":
+            status = int(msg["status"])  # type: ignore[arg-type]
+            for k, v in msg.get("headers", []):  # type: ignore[attr-defined]
+                resp_headers[k.decode("latin1").lower()] = v.decode("latin1")
+        elif msg["type"] == "http.response.body":
+            chunks.append(bytes(msg.get("body", b"")))  # type: ignore[arg-type]
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method.upper(),
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": qs.encode("ascii"),
+        "headers": headers or [],
+        "client": ("127.0.0.1", 12345),
+        "server": ("127.0.0.1", 8888),
+    }
+    await app(scope, receive, send)
+    return status, resp_headers, b"".join(chunks)
+
+
+def _http_call(
+    method: str,
+    target: str,
+    body: bytes = b"",
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    return asyncio.run(_asgi_request(method, target, body=body, headers=headers))
+
+
+class _FakeTcpSocket:
+    def __init__(self, responses: list[bytes]) -> None:
+        self._stream = bytearray(b"".join(responses))
+        self.sent: list[bytes] = []
+
+    def sendall(self, data: bytes) -> None:
+        self.sent.append(data)
+
+    def recv(self, n: int) -> bytes:
+        if not self._stream:
+            return b""
+        chunk = bytes(self._stream[:n])
+        del self._stream[:n]
+        return chunk
+
+    def settimeout(self, _t: float | None) -> None:
+        return None
+
+
+def _usbs(status: int = 0) -> bytes:
+    return b"USBS" + protocol.MAGIC_TAG + struct.pack("<IB", 0, status)
+
+
+class RoadmapFeatureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.orig_channels = list(manager.channels)
+        self.orig_services = list(manager.services)
+        self.orig_epg = dict(manager.epg_data)
+        self.orig_favs = set(manager.ch_mgr.favorites)
+        self.orig_timers = list(manager.scheduler.timers)
+        self.orig_rules = list(manager.auto_timers.rules)
+
+    def tearDown(self) -> None:
+        manager.channels = self.orig_channels
+        manager.services = self.orig_services
+        manager.ch_mgr.epg_data = self.orig_epg
+        manager.ch_mgr.favorites = self.orig_favs
+        manager.scheduler.timers = self.orig_timers
+        manager.auto_timers.rules = self.orig_rules
+        os.environ.pop("WISI_UI_PASSWORD", None)
+        os.environ.pop("WISI_UI_TOKEN", None)
+
+    def test_epg_detail_fetch_and_endpoint(self) -> None:
+        xml_desc = b'<evt des="Ausfuehrliche Beschreibung & Demo" />\x00'
+        r1 = b"\xf6\x35" + struct.pack(">I", len(xml_desc)) + _usbs()
+        r2 = xml_desc + _usbs()
+        fake = _FakeTcpSocket([r1, r2])
+        text = epg_cli.fetch_event_description(fake, threading.Lock(), 0x40B7008F, 123)
+        self.assertIn("Ausfuehrliche Beschreibung", text)
+        self.assertEqual(len(fake.sent), 2)
+        self.assertEqual(fake.sent[0][15:21], b"\xf6APIX\x35")
+        self.assertEqual(fake.sent[1][15:21], b"\xf6APIX\x36")
+
+        manager.ch_mgr._epg_desc_cache[(100, 7)] = "Gecachte Sendungsinfo"
+        st, _hdrs, raw = _http_call("GET", "/api/epg/detail?prog_idx=100&event_id=7")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw.decode())["description"], "Gecachte Sendungsinfo")
+
+    def test_idle_epg_crawler_respects_busy_and_crawls_idle(self) -> None:
+        svc = ServiceEntry(0, 0x101, 28106, 100, 100, 101, 0x1B, 102, 0x03, 0, "Das Erste HD")
+        manager.services = [svc]
+        manager.ch_mgr.epg_data = {}
+        manager.ch_mgr._epg_attempted.clear()
+
+        with (
+            patch.object(manager, "tcp_sock", new=object()),
+            patch.object(manager, "signal_locked", new=True),
+            patch.object(
+                epg_cli,
+                "_fetch_epg_for_service",
+                return_value=[{"event_id": 1, "title": "Tagesschau", "date": "2026-11-29", "time": "20:00", "duration": "00:15"}],
+            ),
+            patch.object(manager.ch_mgr, "_save_epg_locked"),
+        ):
+            manager.engine.active_service = svc
+            self.assertFalse(manager.ch_mgr.crawl_next_idle_epg())
+            manager.engine.active_service = None
+            self.assertTrue(manager.ch_mgr.crawl_next_idle_epg())
+            self.assertEqual(manager.ch_mgr.epg_data[28106][0]["title"], "Tagesschau")
+
+    def test_favorites_m3u_and_bouquets_and_lcn(self) -> None:
+        ch1 = Channel(101, 1, 1, 11362, "H", 22000, 1, "Fav One", True, "TV")
+        ch2 = Channel(102, 2, 1, 11362, "H", 22000, 2, "Other Two", True, "TV")
+        manager.channels = [ch1, ch2]
+        manager.ch_mgr.favorites = {101}
+
+        st, _hdrs, raw = _http_call("GET", "/playlist.m3u?fav=1")
+        self.assertEqual(st, 200)
+        text = raw.decode()
+        self.assertIn("Fav One", text)
+        self.assertNotIn("Other Two", text)
+
+        bq_xml = b'<bouquets><bouquet name="HD Sender"><ch prog_idx="101"/><ch prog_idx="0x66"/></bouquet></bouquets>'
+        parsed = parse_bouquet_xml(bq_xml)
+        self.assertEqual(parsed[0]["name"], "HD Sender")
+        self.assertEqual(parsed[0]["prog_indices"], [101, 102])
+
+        fake_bq = _FakeTcpSocket([
+            b"\xf6\x22" + struct.pack(">I", len(bq_xml)) + _usbs(),
+            bq_xml + _usbs(),
+            _usbs(0),
+        ])
+        items = fetch_bouquets(fake_bq, threading.Lock())
+        self.assertEqual(len(items), 1)
+        self.assertTrue(set_channel_lcn(fake_bq, threading.Lock(), 101, 5))
+
+    def test_satip_rtsp_rtp_and_xml_descriptor(self) -> None:
+        xml = build_satip_description_xml("192.168.178.10", 8888)
+        self.assertIn("<satip:X_SATIPCAP>DVBS2-1</satip:X_SATIPCAP>", xml)
+
+        pkt = build_rtp_packet(b"\x47" * 188, seq=42, timestamp=90000, ssrc=0x11223344)
+        self.assertEqual(pkt[0], 0x80)
+        self.assertEqual(pkt[1], 33)
+        self.assertEqual(len(pkt), 12 + 188)
+
+        svc = ServiceEntry(0, 777, 777, 100, 100, 101, 0x1B, 102, 0x03, 0, "SATIP Test")
+        manager.services = [svc]
+        manager.channels = [Channel(777, 777, 1, 11362, "H", 22000, 1, "SATIP Test", True, "TV")]
+        q: queue.Queue[bytes] = queue.Queue()
+        q.put((b"\x47" + b"\x00" * 187) * 7)
+        q.put(b"")
+
+        srv = SatIpServer(manager, bind_host="127.0.0.1", rtsp_port=0, fallback_rtsp_port=0, enable_ssdp=False)
+        with (
+            patch.object(manager, "is_connected", return_value=True),
+            patch.object(manager, "start_stream", return_value=True),
+            patch.object(manager, "subscribe_client", return_value=q),
+            patch.object(manager, "unsubscribe_client"),
+        ):
+            self.assertTrue(srv.start())
+            try:
+                sock = socket.create_connection(("127.0.0.1", srv.rtsp_port), timeout=2.0)
+                sock.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+                self.assertIn(b"RTSP/1.0 200 OK", sock.recv(2048))
+
+                sock.sendall(b"SETUP rtsp://127.0.0.1/?prog_idx=777 RTSP/1.0\r\nCSeq: 2\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n")
+                setup_resp = sock.recv(2048).decode()
+                self.assertIn("Session:", setup_resp)
+                sess_id = next(ln for ln in setup_resp.splitlines() if ln.startswith("Session:")).split(":")[1].split(";")[0].strip()
+
+                sock.sendall(f"PLAY rtsp://127.0.0.1/?prog_idx=777 RTSP/1.0\r\nCSeq: 3\r\nSession: {sess_id}\r\n\r\n".encode())
+                play_buf = sock.recv(4096)
+                if b"$\x00" not in play_buf:
+                    play_buf += sock.recv(4096)
+                self.assertIn(b"$\x00", play_buf)
+                idx = play_buf.index(b"$\x00")
+                rtp_len = struct.unpack_from(">H", play_buf, idx + 2)[0]
+                self.assertEqual(rtp_len, 12 + 7 * 188)
+                sock.close()
+            finally:
+                srv.stop()
+
+    def test_auto_timers_and_recurring_timers(self) -> None:
+        svc = ServiceEntry(0, 501, 28006, 100, 100, 101, 0x1B, 102, 0x03, 0, "ZDF HD")
+        manager.services = [svc]
+        manager.channels = [Channel(501, 28006, 1, 11362, "H", 22000, 2, "ZDF HD", True, "TV")]
+        manager.scheduler.timers = []
+        future_start = time.time() + 7200
+        ev_date = time.strftime("%Y-%m-%d", time.localtime(future_start))
+        ev_time = time.strftime("%H:%M", time.localtime(future_start))
+        manager.ch_mgr.epg_data = {
+            28006: [{"event_id": 9, "title": "Heute Journal", "date": ev_date, "time": ev_time, "duration": "00:30"}]
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            at = AutoTimerManager(manager, rules_file=Path(tmp) / "auto.json")
+            with patch.object(manager.scheduler, "_save_timers"):
+                ok, _, _rule = at.add_rule("Journal", prog_idx=501, pad_before_min=2, pad_after_min=5)
+                self.assertTrue(ok)
+                created = at.scan_epg_and_schedule()
+                self.assertEqual(len(created), 1)
+                self.assertEqual(created[0]["duration_minutes"], 37)
+                self.assertEqual(at.scan_epg_and_schedule(), [])
+
+        daily = TimerEntry("t1", 501, "ZDF HD", "Daily Show", future_start, 30, "completed", repeat="daily")
+        manager.scheduler.timers = [daily]
+        manager.scheduler._schedule_next_repeat_locked(daily)
+        self.assertEqual(len(manager.scheduler.timers), 2)
+        self.assertEqual(manager.scheduler.timers[1].start_time, future_start + 86400)
+
+    def test_postprocess_nfo_and_quota_cleanup_and_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_dir = Path(tmp)
+            old_ts = rec_dir / "old_show.ts"
+            new_ts = rec_dir / "new_show.ts"
+            ts_shift = rec_dir / "_timeshift.ts"
+            old_ts.write_bytes(b"A" * 1024)
+            new_ts.write_bytes(b"B" * 1024)
+            ts_shift.write_bytes(b"C" * 1024)
+            os.utime(old_ts, (1000, 1000))
+            os.utime(new_ts, (2000, 2000))
+
+            nfo = write_nfo_sidecar(new_ts, title="Tatort", channel_name="Das Erste HD")
+            self.assertTrue(nfo.is_file())
+            self.assertIn("<title>Tatort</title>", nfo.read_text(encoding="utf-8"))
+
+            fake_usage = type("U", (), {"free": 100 * 1024 * 1024})()
+            with patch("wisi_s2d.web.postprocess.shutil.disk_usage", side_effect=[fake_usage, fake_usage, type("U", (), {"free": 5 * 1024**3})()]):
+                deleted = enforce_disk_quota(rec_dir, min_free_gb=1.0, active_path=new_ts)
+            self.assertEqual(deleted, ["old_show.ts"])
+            self.assertFalse(old_ts.exists())
+            self.assertTrue(new_ts.exists())
+            self.assertTrue(ts_shift.exists())
+
+            sm = SettingsManager(rec_dir / "settings.json")
+            pub = sm.update({"write_nfo": False, "quota_auto_cleanup": True, "min_free_gb": 2.5})
+            self.assertFalse(pub["write_nfo"])
+            self.assertTrue(pub["quota_auto_cleanup"])
+            self.assertEqual(pub["min_free_gb"], 2.5)
+
+    def test_metrics_manifest_update_check_and_optional_auth(self) -> None:
+        st, _hdrs, raw = _http_call("GET", "/metrics")
+        self.assertEqual(st, 200)
+        text = raw.decode()
+        self.assertIn("wisi_dongle_connected", text)
+        self.assertIn("wisi_satip_running", text)
+
+        st2, _hdrs2, raw2 = _http_call("GET", "/manifest.webmanifest")
+        self.assertEqual(st2, 200)
+        self.assertEqual(json.loads(raw2.decode())["short_name"], "WISI S2D")
+
+        st3, _hdrs3, raw3 = _http_call("GET", "/api/update/check")
+        self.assertEqual(st3, 200)
+        self.assertTrue(json.loads(raw3.decode())["success"])
+
+        os.environ["WISI_UI_PASSWORD"] = "geheim123"
+        os.environ["WISI_UI_TOKEN"] = "tok-abc"
+        self.assertEqual(_http_call("GET", "/api/status")[0], 401)
+        self.assertEqual(_http_call("GET", "/api/status?token=tok-abc")[0], 200)
+
+        login_st, login_hdrs, _ = _http_call(
+            "POST",
+            "/api/auth/login",
+            body=json.dumps({"password": "geheim123"}).encode(),
+            headers=[(b"content-type", b"application/json")],
+        )
+        self.assertEqual(login_st, 200)
+        cookie_hdr = login_hdrs.get("set-cookie", "").split(";", 1)[0]
+        self.assertIn("wisi_session=", cookie_hdr)
+        self.assertEqual(
+            _http_call("GET", "/api/status", headers=[(b"cookie", cookie_hdr.encode())])[0],
+            200,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

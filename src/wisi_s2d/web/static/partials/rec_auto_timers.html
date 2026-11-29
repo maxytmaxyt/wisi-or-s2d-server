@@ -1,0 +1,42 @@
+<div class="grid-2" style="margin-top:18px;">
+  <div class="channels-card">
+    <div class="card-header-row">
+      <h3>Auto-Timer (Serien &amp; Stichwörter)</h3>
+      <button type="button" class="secondary sm" onclick="scanAutoTimersNow()">EPG jetzt prüfen</button>
+    </div>
+    <p class="card-subtitle">Programmiert passende Sendungen aus dem EPG automatisch.</p>
+    <div class="form-row">
+      <div class="form-group" style="flex:2;">
+        <label for="autoTimerQuery">Suchbegriff / Regex</label>
+        <input type="text" id="autoTimerQuery" placeholder="z. B. Tagesschau, Tatort, F1">
+      </div>
+      <div class="form-group" style="flex:1;">
+        <label for="autoTimerChannel">Sender</label>
+        <select id="autoTimerChannel"><option value="all">Alle Sender</option></select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group" style="flex:1;"><label for="autoPadBefore">Vorlauf (Min)</label><input type="number" id="autoPadBefore" value="3" min="0" max="30"></div>
+      <div class="form-group" style="flex:1;"><label for="autoPadAfter">Nachlauf (Min)</label><input type="number" id="autoPadAfter" value="5" min="0" max="60"></div>
+      <div class="form-end"><button type="button" class="primary sm" onclick="createAutoTimerRule()">Regel hinzufügen</button></div>
+    </div>
+    <div id="autoTimersList" class="item-list"><p class="empty-msg">Lade Auto-Timer…</p></div>
+  </div>
+
+  <div class="channels-card">
+    <h3>Aufnahme-Automatik &amp; Schutz</h3>
+    <p class="card-subtitle">Nachbearbeitung (Kodi .nfo, Thumbnail, MP4) und optionale Speicher-Quota.</p>
+    <label class="check-row"><input type="checkbox" id="cfgWriteNfo"> Kodi/Jellyfin .nfo-Metadaten schreiben</label>
+    <label class="check-row"><input type="checkbox" id="cfgWriteThumb"> Vorschau-Bild (.jpg via FFmpeg) erzeugen</label>
+    <label class="check-row"><input type="checkbox" id="cfgAutoMp4"> Nach Aufnahme automatisch nach MP4 remuxen</label>
+    <label class="check-row"><input type="checkbox" id="cfgQuotaCleanup"> Älteste Aufnahmen bei knappem Speicher löschen</label>
+    <div class="form-row" style="margin-top:8px;">
+      <div class="form-group" style="flex:1;"><label for="cfgMinFreeGb">Min. frei (GB)</label><input type="number" id="cfgMinFreeGb" step="0.5" min="0.5" value="1.0"></div>
+      <div class="form-group" style="flex:2;"><label for="cfgUiPassword">UI-Passwort setzen (optional)</label><input type="password" id="cfgUiPassword" placeholder="Leer lassen = unverändert"></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+      <button type="button" class="primary sm" onclick="saveServerSettings()">Einstellungen speichern</button>
+      <button type="button" class="secondary sm" onclick="disableUiAuth()">Passwortschutz aus</button>
+    </div>
+  </div>
+</div>

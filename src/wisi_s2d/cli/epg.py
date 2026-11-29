@@ -91,6 +91,65 @@ def _fetch_epg_for_service(
     return events
 
 
+def _sanitize_xml(text: str) -> str:
+    return re.sub(
+        r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)",
+        "&amp;",
+        text,
+    )
+
+
+def fetch_event_description(
+    sock,
+    lock: threading.Lock | threading.RLock,
+    prog_idx: int,
+    event_id: int = 0,
+) -> str:
+    """Lädt die Langbeschreibung eines EPG-Events über 0xF6/0x35 + 0xF6/0x36."""
+    with lock:
+        r = protocol.send_recv(
+            sock,
+            protocol.cmd_evtdesc_size(prog_idx, event_id),
+            6,
+            "0x35 evtdesc-size",
+        )
+    if len(r) < 6:
+        return ""
+    size = struct.unpack(">I", r[2:6])[0]
+    if size <= 0 or size > 256 * 1024:
+        return ""
+
+    with lock:
+        raw = protocol.send_recv(
+            sock,
+            protocol.cmd_evtdesc_data(prog_idx, size, event_id),
+            size,
+            "0x36 evtdesc-data",
+        )
+    text = raw[:size].rstrip(b"\x00").decode("utf-8", errors="replace").strip()
+    if not text:
+        return ""
+    if "<" in text and ">" in text:
+        xml_part = text[text.find("<") :]
+        try:
+            root = ET.fromstring(_sanitize_xml(xml_part))
+            parts: list[str] = []
+            for elem in root.iter():
+                for attr in ("des", "desc", "detail", "text"):
+                    val = (elem.get(attr) or "").strip()
+                    if val and val not in parts:
+                        parts.append(val)
+                if elem.text and elem.text.strip():
+                    val = elem.text.strip()
+                    if val not in parts:
+                        parts.append(val)
+            if parts:
+                return "\n".join(parts)
+        except ET.ParseError:
+            pass
+    return text
+
+
 def enrich_with_epg(
     sock,
     lock: threading.Lock | threading.RLock,

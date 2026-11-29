@@ -39,6 +39,21 @@ def _cmd_chlist_ack(_size: int = 8) -> bytes:
     return protocol.build_usbc(8, 0x80, 0xF6, 0x22)
 
 
+def _cmd_bouquet_size() -> bytes:
+    """0xF6/0x22 – Länge der Bouquet-XML abfragen (6 Byte Antwort)."""
+    return protocol.build_usbc(6, 0x80, 0xF6, 0x22)
+
+
+def _cmd_bouquet_data(size: int) -> bytes:
+    """0xF6/0x23 – Bouquet-XML-Daten abrufen."""
+    return protocol.build_usbc(size, 0x80, 0xF6, 0x23)
+
+
+def cmd_set_lcn_num(prog_idx: int, lcn_num: int) -> bytes:
+    """0xF6/0x37 – LCN-Programmnummer (Write-CBW + 8 Byte Payload [prog_idx, lcn])."""
+    return protocol.build_usbc(8, 0x00, 0xF6, 0x37)
+
+
 # ---------------------------------------------------------------------------
 # XML-Parser
 # ---------------------------------------------------------------------------
@@ -183,6 +198,58 @@ def channels_to_services(channels: list[Channel]) -> list[ServiceEntry]:
     """Wandelt Channel-Liste in ServiceEntry-Liste (nach LCN sortiert)."""
     sorted_chs = sorted(channels, key=lambda c: c.lcn)
     return [channel_to_service(ch, idx) for idx, ch in enumerate(sorted_chs)]
+
+
+def parse_bouquet_xml(xml_bytes: bytes) -> list[dict[str, object]]:
+    """Parst Bouquet-/Favoritengruppen-XML aus 0xF6/0x23."""
+    import xml.etree.ElementTree as ET
+
+    start = xml_bytes.find(b"<")
+    if start < 0:
+        return []
+    text = xml_bytes[start:].rstrip(b"\x00").decode("utf-8", errors="replace")
+    sanitized = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", text)
+    try:
+        root = ET.fromstring(sanitized)
+    except ET.ParseError:
+        return []
+
+    bouquets: list[dict[str, object]] = []
+    for node in root.iter():
+        tag = node.tag.lower()
+        if tag in ("bouquet", "fav", "group", "category"):
+            name = (node.get("name") or node.get("des") or node.get("title") or "").strip()
+            items: list[int] = []
+            for child in node:
+                p = _parse_prog_idx(child.get("prog_idx") or child.get("idx") or child.text, -1)
+                if p >= 0:
+                    items.append(p)
+            if name or items:
+                bouquets.append({"name": name or f"Gruppe {len(bouquets) + 1}", "prog_indices": items})
+    return bouquets
+
+
+def fetch_bouquets(sock, lock: threading.Lock | threading.RLock) -> list[dict[str, object]]:
+    """Lädt Bouquet-/Gruppenliste via TCP (0xF6/0x22 + 0xF6/0x23)."""
+    with lock:
+        r = protocol.send_recv(sock, _cmd_bouquet_size(), 6, "0xF6/0x22 bouquet-size")
+    if len(r) < 6:
+        return []
+    size = struct.unpack(">I", r[2:6])[0]
+    if size <= 0 or size > 4 * 1024 * 1024:
+        return []
+    with lock:
+        xml_bytes = protocol.send_recv(sock, _cmd_bouquet_data(size), size, "0xF6/0x23 bouquet-data")
+    return parse_bouquet_xml(xml_bytes[:size])
+
+
+def set_channel_lcn(sock, lock: threading.Lock | threading.RLock, prog_idx: int, lcn_num: int) -> bool:
+    """Sendet 0xF6/0x37 (CMD_SET_LCN_NUM) mit [prog_idx, lcn_num] Big-Endian."""
+    payload = struct.pack(">II", prog_idx & 0xFFFFFFFF, lcn_num & 0xFFFFFFFF)
+    with lock:
+        sock.sendall(cmd_set_lcn_num(prog_idx, lcn_num) + payload)
+        usbs = protocol.recv_exactly(sock, protocol.USBS_LEN, timeout=4.0)
+    return len(usbs) >= protocol.USBS_LEN and usbs[:4] == b"USBS" and usbs[12] == 0
 
 
 # ---------------------------------------------------------------------------

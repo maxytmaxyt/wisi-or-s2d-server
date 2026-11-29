@@ -9,15 +9,22 @@ Starlette-Backend für Web-Dashboard, Multi-Client-HTTP-Streaming, Aufnahmen, Ti
 | [`app.py`](app.py) | Starlette-App, Lifespan-Shutdown, Auto-Connect & Subpage-/API-Routing |
 | [`pages.py`](pages.py) | Modulares HTML-Templating für `/`, `/epg`, `/tuner`, `/recordings`, `/system` |
 | [`dongle_proxy.py`](dongle_proxy.py) | `DongleProxyServer` – Virtueller WISI Dongle auf TCP `8802` / UDP `8800` (0-%-CPU-App-Entlastung) |
+| [`satip.py`](satip.py) | `SatIpServer` – SSDP (UDP `1900`), UPnP `/satip/desc.xml` & RTSP/RTP MPEG-TS (`PT=33`) |
 | [`state.py`](state.py) | Gemeinsame `DongleManager`-Instanz & `STATIC_DIR` |
 | [`streamer.py`](streamer.py) | `DongleManager` – zentrale Steuerung, Signal-Monitor & 24/7-Auto-Reconnect |
 | [`stream_engine.py`](stream_engine.py) | `StreamEngine` – UDP-Verteilung, Codec-Cache & begrenzter Timeshift-Puffer (256 MB) |
 | [`transcoder.py`](transcoder.py) | `smart_stream_generator()` – PMT-basiertes Remuxing/VA-API-Deinterlacing + CPU-Fallback |
-| [`channels_mgr.py`](channels_mgr.py) | `ChannelManager` – Kanalliste, Live-EPG-Fenster (`epg.json`) & Server-Favoriten (`favorites.json`) |
-| [`scheduler.py`](scheduler.py) | `RecordingScheduler` – Aufnahmen, Timer-Konfliktprüfung & `.ts`→`.mp4` |
+| [`channels_mgr.py`](channels_mgr.py) | `ChannelManager` – Kanalliste, Live-/Idle-EPG-Crawler, Details (`0xF6/0x35+0x36`), Bouquets & Favoriten |
+| [`scheduler.py`](scheduler.py) | `RecordingScheduler` – Aufnahmen, wiederkehrende Timer, Konfliktschutz & Post-Processing-Trigger |
+| [`auto_timers.py`](auto_timers.py) | `AutoTimerManager` – Suchwort-/Regex-Auto-Timer (`auto_timers.json`) |
+| [`postprocess.py`](postprocess.py) | `.nfo`-Metadaten, FFmpeg-Thumbnails, Auto-MP4-Remux & Speicher-Quota (`min_free_gb`) |
+| [`settings_mgr.py`](settings_mgr.py) | `SettingsManager` – Persistente Server-/Post-Processing-/Auth-Einstellungen (`settings.json`) |
+| [`auth.py`](auth.py) | `OptionalAuthMiddleware` – Optionaler Passwort-/Token-Schutz (standardmäßig deaktiviert) |
+| [`telemetry.py`](telemetry.py) | `render_prometheus_metrics()` – Prometheus Exposition (`GET /metrics`) |
 | [`scanner.py`](scanner.py) | `TunerScanner` – Transponder-Tuning & Hintergrund-Sendersuchlauf |
-| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` – M3U-Export |
+| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` – M3U-Export (inkl. `?fav=1` Favoriten-Filter) |
 | [`log_buffer.py`](log_buffer.py) | `RingLogHandler` – In-Memory-Logpuffer für `/api/logs` |
 | [`api_stream.py`](api_stream.py) | REST: Status, Verbindung, Discovery, Info, Kanäle, EPG, Stream, Favoriten, Logs |
 | [`api_record.py`](api_record.py) | REST: Aufnahmen, Timer, Timeshift-Save, Tuner & Suchlauf |
+| [`api_admin.py`](api_admin.py) | REST: EPG-Details, Bouquets, Auto-Timer, Settings, Proxy-Steuerung, SAT>IP, Update, Auth & `/metrics` |
 | [`static/`](static/) | Modulare Frontend-Unterseiten, Styles & Skripte ([`static/README.md`](static/README.md)) |
