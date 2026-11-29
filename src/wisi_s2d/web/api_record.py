@@ -81,9 +81,10 @@ async def api_recording_stream(request: Request) -> Response:
 
     probe = await asyncio.to_thread(
         subprocess.run,
-        [ffmpeg_bin, "-i", str(path)],
+        [ffmpeg_bin, "-hide_banner", "-i", str(path)],
         stderr=subprocess.PIPE,
         text=True,
+        timeout=5.0,
         check=False,
     )
     is_mpeg2 = "mpeg2video" in (probe.stderr or "").lower()
@@ -187,18 +188,32 @@ async def api_recordings_convert(request: Request) -> JSONResponse:
     out_path = RECORDINGS_DIR / out_name
 
     def _convert() -> tuple[bool, str]:
-        cmd = [
-            ffmpeg_bin,
-            "-y",
-            "-i", str(path),
-            "-c:v", "copy",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-movflags", "+faststart",
-            str(out_path),
-        ]
-        res = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, check=False)
-        if res.returncode != 0:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        probe = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-i", str(path)],
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5.0,
+            creationflags=creationflags,
+            check=False,
+        )
+        is_mpeg2 = "mpeg2video" in (probe.stderr or "").lower()
+
+        res = None
+        if not is_mpeg2:
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i", str(path),
+                "-c:v", "copy",
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-movflags", "+faststart",
+                str(out_path),
+            ]
+            res = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, creationflags=creationflags, check=False)
+
+        if res is None or res.returncode != 0:
             vaapi_dev = find_vaapi_device(ffmpeg_bin)
             if vaapi_dev:
                 cmd_reencode = [
@@ -227,7 +242,7 @@ async def api_recordings_convert(request: Request) -> JSONResponse:
                     "-movflags", "+faststart",
                     str(out_path),
                 ]
-            res = subprocess.run(cmd_reencode, stderr=subprocess.PIPE, text=True, check=False)
+            res = subprocess.run(cmd_reencode, stderr=subprocess.PIPE, text=True, creationflags=creationflags, check=False)
         return (res.returncode == 0, out_name)
 
     ok, res_name = await asyncio.to_thread(_convert)
@@ -262,6 +277,8 @@ async def api_recordings_decrypt(request: Request) -> JSONResponse:
     target_path = RECORDINGS_DIR / safe_name
     if not target_path.is_file():
         return JSONResponse({"success": False, "message": f"Datei nicht gefunden: {safe_name}"}, status_code=404)
+    if manager.recording_active and manager.recording_path and manager.recording_path.resolve() == target_path.resolve():
+        return JSONResponse({"success": False, "message": "Aktive Aufnahme kann nicht entschlüsselt werden"}, status_code=409)
 
     t0 = time.perf_counter()
     try:
@@ -287,7 +304,7 @@ async def api_timers_create(request: Request) -> JSONResponse:
     """Erstellt einen neuen Aufnahme-Timer."""
     try:
         body = await request.json()
-        prog_idx = int(body.get("prog_idx"))
+        prog_idx = int(str(body.get("prog_idx")), 0)
         title = str(body.get("title", "")).strip()
         start_time = float(body.get("start_time", 0))
         duration_minutes = int(body.get("duration_minutes", 60))

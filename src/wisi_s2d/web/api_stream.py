@@ -146,7 +146,7 @@ async def api_epg_refresh(request: Request) -> JSONResponse:
 
 async def api_stream_video(request: Request) -> Response:
     """HTTP Live MPEG-TS Stream: Entschlüsselt TS-Pakete in Echtzeit und streamt sie an den Browser/VLC."""
-    prog_idx_str = request.path_params.get("prog_idx")
+    prog_idx_str = str(request.path_params.get("prog_idx") or "")
     try:
         prog_idx = int(prog_idx_str, 0)
     except (ValueError, TypeError):

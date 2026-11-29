@@ -11,6 +11,7 @@ from collections.abc import Callable
 import logging
 from pathlib import Path
 import time
+from typing import Any
 
 from ..protocol import protocol
 
@@ -29,7 +30,7 @@ try:
     def _get_decryptor(key: bytes):
         return Cipher(algorithms.AES(key), modes.ECB()).decryptor()
 
-    _TS_CIPHER = Cipher(algorithms.AES(DEFAULT_TS_KEY), modes.ECB())
+    _TS_CIPHER: Any = Cipher(algorithms.AES(DEFAULT_TS_KEY), modes.ECB())
 except ImportError:
     import ctypes
     from ctypes import wintypes
@@ -130,7 +131,6 @@ def descramble_ts_block(block: bytes, key: bytes | None = None) -> bytes:
     for i in range(n_pkts):
         off = i * protocol.TS_PKT_SIZE
         if buf[off] != protocol.TS_SYNC:
-            buf[off + 3] &= 0x3F
             continue
         b3 = buf[off + 3]
         scram = (b3 >> 6) & 3

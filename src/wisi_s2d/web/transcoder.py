@@ -121,8 +121,12 @@ def _lower_process_priority(proc: subprocess.Popen[bytes], niceness: int = 5) ->
     """Senkt die CPU-Priorität von FFmpeg auf POSIX, damit Live-UDP-Empfang stets Vorrang hat."""
     if os.name == "nt":
         return
+    setpriority = getattr(os, "setpriority", None)
+    prio_process = getattr(os, "PRIO_PROCESS", None)
+    if setpriority is None or prio_process is None:
+        return
     try:
-        os.setpriority(os.PRIO_PROCESS, proc.pid, niceness)
+        setpriority(prio_process, proc.pid, niceness)
     except OSError:
         pass
 

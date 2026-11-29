@@ -83,22 +83,26 @@ class RecordingScheduler:
             with self.timers_lock:
                 self.timers = []
                 for item in data:
-                    status = item.get("status", "scheduled")
-                    start_t = float(item["start_time"])
-                    dur_m = int(item["duration_minutes"])
-                    if status == "recording":
-                        status = "completed" if now >= start_t + dur_m * 60 else "failed"
+                    try:
+                        status = item.get("status", "scheduled")
+                        start_t = float(item["start_time"])
+                        dur_m = int(item["duration_minutes"])
+                        if status == "recording":
+                            status = "completed" if now >= start_t + dur_m * 60 else "failed"
+                            changed = True
+                        self.timers.append(TimerEntry(
+                            id=str(item["id"]),
+                            prog_idx=int(item["prog_idx"]),
+                            channel_name=str(item.get("channel_name", "")),
+                            title=str(item.get("title", "Aufnahme")),
+                            start_time=start_t,
+                            duration_minutes=dur_m,
+                            status=status,
+                            filename=str(item.get("filename", "")),
+                        ))
+                    except (KeyError, TypeError, ValueError) as item_err:
+                        log.warning("Überspringe ungültigen Timer-Eintrag: %s", item_err)
                         changed = True
-                    self.timers.append(TimerEntry(
-                        id=item["id"],
-                        prog_idx=item["prog_idx"],
-                        channel_name=item.get("channel_name", ""),
-                        title=item.get("title", "Aufnahme"),
-                        start_time=start_t,
-                        duration_minutes=dur_m,
-                        status=status,
-                        filename=item.get("filename", ""),
-                    ))
             if changed:
                 self._save_timers()
             log.info("%d Timer aus %s geladen.", len(self.timers), TIMERS_FILE)
@@ -180,11 +184,18 @@ class RecordingScheduler:
         with self._rec_lock:
             if self.recording_active:
                 return False, "Es läuft bereits eine Aufnahme"
+            need_switch = bool(
+                prog_idx and (not self.manager.active_service or self.manager.active_service.prog_idx != prog_idx)
+            )
 
-            if prog_idx and (not self.manager.active_service or self.manager.active_service.prog_idx != prog_idx):
-                if not self.manager.start_stream(prog_idx):
-                    return False, "Konnte Stream für Aufnahme nicht starten (Dongle nicht erreichbar)"
-                time.sleep(0.5)
+        if need_switch and prog_idx:
+            if not self.manager.start_stream(prog_idx):
+                return False, "Konnte Stream für Aufnahme nicht starten (Dongle nicht erreichbar)"
+            time.sleep(0.5)
+
+        with self._rec_lock:
+            if self.recording_active:
+                return False, "Es läuft bereits eine Aufnahme"
 
             if not self.manager.active_service:
                 return False, "Kein aktiver Kanal zum Aufnehmen"
@@ -255,6 +266,9 @@ class RecordingScheduler:
         path = RECORDINGS_DIR / safe_name
         if not path.is_file():
             return False, f"Datei nicht gefunden: {safe_name}"
+        with self._rec_lock:
+            if self.recording_active and self.recording_path and self.recording_path.resolve() == path.resolve():
+                return False, "Aktive Aufnahme kann nicht gelöscht werden"
         try:
             path.unlink()
             log.info("Aufnahme gelöscht: %s", safe_name)

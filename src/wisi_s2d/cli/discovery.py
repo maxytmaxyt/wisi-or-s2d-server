@@ -8,7 +8,6 @@ import logging
 import socket
 import struct
 import sys
-import time
 from collections.abc import Sequence
 from pathlib import Path
 

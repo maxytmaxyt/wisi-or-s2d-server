@@ -14,6 +14,7 @@ import contextlib
 import logging
 import threading
 import time
+from types import FrameType
 import webbrowser
 
 from starlette.applications import Starlette
@@ -129,12 +130,17 @@ middleware = [
     )
 ]
 
+_shutdown_event = threading.Event()
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_app: Starlette):
     """Trennt beim Beenden des Servers sauber alle Streams und die Dongle-Verbindung."""
+    _shutdown_event.clear()
     try:
         yield
     finally:
+        _shutdown_event.set()
         log.info("Server wird beendet – trenne Dongle-Verbindung …")
         await asyncio.to_thread(manager.disconnect)
 
@@ -146,13 +152,14 @@ def _auto_connect_worker() -> None:
     """Sucht beim Serverstart automatisch nach dem Dongle und verbindet sich."""
     from ..cli import discovery
 
-    time.sleep(1.0)
+    if _shutdown_event.wait(1.0):
+        return
     for attempt in range(12):
-        if manager.is_connected():
+        if _shutdown_event.is_set() or manager.is_connected():
             return
         try:
             devices = discovery.discover_dongles(current_ip=manager.ip)
-            if devices:
+            if devices and not _shutdown_event.is_set():
                 found_ip = str(devices[0]["ip"])
                 ok, msg = manager.connect(found_ip)
                 if ok:
@@ -160,7 +167,8 @@ def _auto_connect_worker() -> None:
                     return
         except Exception as exc:
             log.debug("Auto-Connect Versuch %d fehlgeschlagen: %s", attempt + 1, exc)
-        time.sleep(5.0)
+        if _shutdown_event.wait(5.0):
+            return
 
 
 def run_ui(
@@ -200,8 +208,9 @@ def run_ui(
     class _GracefulServer(uvicorn.Server):
         """Stoppt laufende Streams sofort bei SIGTERM/SIGINT, damit Uvicorn nicht hängt."""
 
-        def handle_exit(self, sig: int, frame: object) -> None:
+        def handle_exit(self, sig: int, frame: FrameType | None) -> None:
             if not self.should_exit:
+                _shutdown_event.set()
                 threading.Thread(target=manager.stop_stream, daemon=True).start()
             super().handle_exit(sig, frame)
 
@@ -210,7 +219,7 @@ def run_ui(
         host=host,
         port=port,
         log_level="info",
-        timeout_graceful_shutdown=3.0,
+        timeout_graceful_shutdown=3,
     )
     _GracefulServer(config).run()
 

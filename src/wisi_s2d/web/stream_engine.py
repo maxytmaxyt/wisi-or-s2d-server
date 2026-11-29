@@ -33,6 +33,7 @@ class StreamEngine:
         self.stream_thread: threading.Thread | None = None
         self.stream_clients: list[queue.Queue[bytes]] = []
         self.stream_clients_lock = threading.Lock()
+        self._op_lock = threading.RLock()
         self.stream_stats: dict[str, Any] = {
             "is_streaming": False,
             "channel_name": "",
@@ -47,98 +48,100 @@ class StreamEngine:
         self.timeshift_lock = threading.Lock()
 
     def start_stream(self, prog_idx: int) -> bool:
-        if not self.manager.tcp_sock:
-            ok, _ = self.manager.connect()
-            if not ok:
-                return False
+        with self._op_lock:
+            if not self.manager.tcp_sock:
+                ok, _ = self.manager.connect()
+                if not ok:
+                    return False
 
-        svc = next((s for s in self.manager.services if s.prog_idx == prog_idx), None)
-        if svc is None:
-            svc = ServiceEntry(
-                pat_index=0,
-                prog_idx=prog_idx,
-                service_id=0,
-                name=f"Kanal 0x{prog_idx:08X}",
+            svc = next((s for s in self.manager.services if s.prog_idx == prog_idx), None)
+            if svc is None:
+                svc = ServiceEntry(
+                    pat_index=0,
+                    prog_idx=prog_idx,
+                    service_id=0,
+                    name=f"Kanal 0x{prog_idx:08X}",
+                )
+
+            if (
+                self.active_service
+                and self.active_service.prog_idx == prog_idx
+                and self.stream_thread
+                and self.stream_thread.is_alive()
+            ):
+                return True
+
+            self.stop_stream()
+
+            with self.timeshift_lock:
+                if self.timeshift_file:
+                    try:
+                        self.timeshift_file.close()
+                    except Exception:
+                        pass
+                try:
+                    self.timeshift_path.parent.mkdir(parents=True, exist_ok=True)
+                    self.timeshift_file = open(self.timeshift_path, "wb")  # noqa: SIM115
+                except Exception as e:
+                    log.warning("Konnte Timeshift-Puffer nicht öffnen: %s", e)
+                    self.timeshift_file = None
+
+            self.active_service = svc
+            self.stream_stop_event.clear()
+            self.stream_stats = {
+                "is_streaming": True,
+                "channel_name": svc.name,
+                "prog_idx": svc.prog_idx,
+                "kbps": 0.0,
+                "bytes": 0,
+                "blocks": 0,
+                "elapsed": 0.0,
+            }
+
+            self.stream_thread = threading.Thread(
+                target=self._run_stream_worker,
+                args=(svc,),
+                daemon=True,
             )
-
-        if (
-            self.active_service
-            and self.active_service.prog_idx == prog_idx
-            and self.stream_thread
-            and self.stream_thread.is_alive()
-        ):
+            self.stream_thread.start()
             return True
 
-        self.stop_stream()
-
-        with self.timeshift_lock:
-            if self.timeshift_file:
-                try:
-                    self.timeshift_file.close()
-                except Exception:
-                    pass
-            try:
-                self.timeshift_path.parent.mkdir(parents=True, exist_ok=True)
-                self.timeshift_file = open(self.timeshift_path, "wb")  # noqa: SIM115
-            except Exception as e:
-                log.warning("Konnte Timeshift-Puffer nicht öffnen: %s", e)
-                self.timeshift_file = None
-
-        self.active_service = svc
-        self.stream_stop_event.clear()
-        self.stream_stats = {
-            "is_streaming": True,
-            "channel_name": svc.name,
-            "prog_idx": svc.prog_idx,
-            "kbps": 0.0,
-            "bytes": 0,
-            "blocks": 0,
-            "elapsed": 0.0,
-        }
-
-        self.stream_thread = threading.Thread(
-            target=self._run_stream_worker,
-            args=(svc,),
-            daemon=True,
-        )
-        self.stream_thread.start()
-        return True
-
     def stop_stream(self) -> None:
-        self.stream_stop_event.set()
-        # Offene HTTP-Clients sofort aufwecken, damit StreamingResponses ohne Wartezeit beenden
-        with self.stream_clients_lock:
-            for q in self.stream_clients:
-                try:
-                    q.put_nowait(b"")
-                except Exception:
-                    pass
-        if self.stream_thread:
-            if self.stream_thread.is_alive():
-                self.stream_thread.join(timeout=3.0)
-            self.stream_thread = None
+        with self._op_lock:
+            self.stream_stop_event.set()
+            # Offene HTTP-Clients sofort aufwecken, damit StreamingResponses ohne Wartezeit beenden
+            with self.stream_clients_lock:
+                for q in self.stream_clients:
+                    try:
+                        q.put_nowait(b"")
+                    except Exception:
+                        pass
+            if self.stream_thread:
+                if self.stream_thread.is_alive():
+                    self.stream_thread.join(timeout=3.0)
+                self.stream_thread = None
 
-        self.active_service = None
-        self.stream_stats["is_streaming"] = False
+            self.active_service = None
+            self.stream_stats["is_streaming"] = False
 
-        if self.manager.recording_active:
-            self.manager.stop_recording()
+            if self.manager.recording_active:
+                self.manager.stop_recording()
 
-        with self.timeshift_lock:
-            if self.timeshift_file:
-                try:
-                    self.timeshift_file.close()
-                except Exception:
-                    pass
-                self.timeshift_file = None
+            with self.timeshift_lock:
+                if self.timeshift_file:
+                    try:
+                        self.timeshift_file.close()
+                    except Exception:
+                        pass
+                    self.timeshift_file = None
 
-        with self.stream_clients_lock:
-            for q in self.stream_clients:
-                try:
-                    q.put_nowait(b"")
-                except Exception:
-                    pass
-            self.stream_clients.clear()
+            with self.stream_clients_lock:
+                for q in self.stream_clients:
+                    try:
+                        q.put_nowait(b"")
+                    except Exception:
+                        pass
+                self.stream_clients.clear()
 
     def _run_stream_worker(self, svc: ServiceEntry) -> None:
         def on_chunk(chunk: bytes) -> None:

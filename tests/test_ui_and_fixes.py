@@ -9,9 +9,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from wisi_s2d.core import channels as wisi_channels
-from wisi_s2d.core.decrypt import DEFAULT_TS_KEY, decrypt_ts_file, descramble_ts_block
 from wisi_s2d.core.models import Channel, channel_to_service
-from wisi_s2d.protocol import protocol as wisi_protocol
 from wisi_s2d.core.scan import (
     parse_dongle_info_phase1,
     parse_dongle_info_phase2,
@@ -476,6 +474,61 @@ class BugfixRegressionTests(unittest.TestCase):
         with patch.object(state.manager, "disconnect") as mock_disconnect:
             asyncio.run(_run_lifespan())
             mock_disconnect.assert_called_once()
+
+    def test_descramble_does_not_corrupt_unaligned_bytes(self) -> None:
+        from wisi_s2d.core.decrypt import descramble_ts_block
+
+        unaligned = b"\x00\x01\x02\xC0" + bytes(184)
+        self.assertEqual(descramble_ts_block(unaligned), unaligned)
+
+    def test_delete_recording_rejects_active_recording(self) -> None:
+        from wisi_s2d.web.scheduler import RECORDINGS_DIR
+
+        dm = DongleManager()
+        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        active_file = RECORDINGS_DIR / "test_active_rec.ts"
+        active_file.write_bytes(b"\x47" * 188)
+        try:
+            dm.scheduler.recording_active = True
+            dm.scheduler.recording_path = active_file
+            ok, msg = dm.delete_recording("test_active_rec.ts")
+            self.assertFalse(ok)
+            self.assertIn("Aktive Aufnahme", msg)
+            self.assertTrue(active_file.is_file())
+        finally:
+            dm.scheduler.recording_active = False
+            dm.scheduler.recording_path = None
+            if active_file.exists():
+                active_file.unlink()
+
+    def test_api_timers_create_accepts_hex_prog_idx(self) -> None:
+        import asyncio
+        from starlette.requests import Request
+        from wisi_s2d.web import api_record, state
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/timers",
+            "headers": [(b"content-type", b"application/json")],
+            "query_string": b"",
+        }
+        payload = json.dumps({
+            "prog_idx": "0x40B7008F",
+            "title": "Hex Timer",
+            "start_time": 1800000000.0,
+            "duration_minutes": 10,
+        }).encode()
+
+        async def receive() -> dict[str, object]:
+            return {"type": "http.request", "body": payload, "more_body": False}
+
+        res = asyncio.run(api_record.api_timers_create(Request(scope, receive)))
+        self.assertEqual(res.status_code, 200)
+        body = json.loads(res.body.decode("utf-8"))
+        self.assertTrue(body["success"])
+        self.assertEqual(body["timer"]["prog_idx"], 0x40B7008F)
+        state.manager.delete_timer(body["timer"]["id"])
 
 
 if __name__ == "__main__":
