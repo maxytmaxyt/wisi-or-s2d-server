@@ -996,6 +996,20 @@ class BugfixRegressionTests(unittest.TestCase):
         self.assertNotIn("10.42.0.1", probed)
         self.assertIn("10.42.0.189", probed)
 
+    def test_update_scripts_lf_endings_and_modular_size(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        scripts = [
+            root / "update.sh",
+            root / "setup" / "lib" / "update_ui.sh",
+            root / "setup" / "lib" / "update_checks.sh",
+            root / "setup" / "lib" / "update_health.sh",
+        ]
+        for script_path in scripts:
+            raw = script_path.read_bytes()
+            self.assertNotIn(b"\r\n", raw, f"{script_path.name} darf kein CRLF enthalten")
+            text = raw.decode("utf-8")
+            self.assertLessEqual(len(text.splitlines()), 125, f"{script_path.name} zu lang")
+
 
 if __name__ == "__main__":
     unittest.main()

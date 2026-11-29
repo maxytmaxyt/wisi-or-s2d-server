@@ -31,11 +31,14 @@ Im Heimnetz erreichbar unter:
 ## Wichtigste Befehle & Verzeichnisstruktur
 
 ```bash
+./update.sh                      # Sicheres Update (Aufnahme-Schutz, Test-Gate, Health-Check, Rollback)
+./update.sh --check              # Nur prüfen, ob auf GitHub neue Commits vorliegen
+./update.sh --rollback           # Sofortiger Rollback auf vorherigen Stand
 wisi --ui                        # Web-Oberfläche + Virtueller Dongle-Proxy
 wisi --ui --no-dongle-proxy      # Nur Web-Oberfläche (ohne TCP 8802 / UDP 8800 Proxy)
 wisi --discover                  # Dongle im Netzwerk suchen
 wisi --channels                  # Kanalliste anzeigen
-pytest tests/ -v                 # 51 Unit- & Integrationstests
+pytest tests/ -v                 # 52 Unit- & Integrationstests
 ```
 
 - [`src/`](src/) – Python-Paket [`wisi_s2d`](src/wisi_s2d/) (`protocol/`, `core/`, `cli/`, `web/`, `tools/`)

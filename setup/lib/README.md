@@ -10,3 +10,6 @@ Hilfsmodule für `setup/main.sh`:
 | [`network.sh`](network.sh) | Dual-LAN-Einrichtung (WLAN fürs Heimnetz + NetworkManager Shared-DHCP `10.42.0.1/24` direkt zum Dongle) |
 | [`python_env.sh`](python_env.sh) | Repo-Klon/Update, `.venv`-Erstellung & `pip install -e .` |
 | [`service.sh`](service.sh) | Generierung und Aktivierung von `/etc/systemd/system/wisi-server.service` |
+| [`update_ui.sh`](update_ui.sh) | Farb-UI, Banner & Fortschrittsausgabe für `update.sh` |
+| [`update_checks.sh`](update_checks.sh) | Repo-/Service-Erkennung, Speicher-, Aufnahme-Schutz & GitHub-Diff-Vorschau für `update.sh` |
+| [`update_health.sh`](update_health.sh) | Laufzeit-Backup, Test-Gate, Live-Health-Check & Auto-Rollback für `update.sh` |
