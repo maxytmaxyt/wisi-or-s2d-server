@@ -113,6 +113,7 @@ def stream(
             pull_count = 0
             retry_last = False
             last_seq = -1
+            prev_payload: bytes | None = None
             last_packet_at = t_start
             next_timeout_warning = t_start + 5.0
             next_signal_at = t_start + SIGNAL_INTVL
@@ -165,9 +166,17 @@ def stream(
                             next_timeout_warning = now + 5.0
                         continue
 
-                    raw_ts_chunk, last_seq, retry_last = align_ts_packets(data, last_seq)
+                    raw_ts_chunk, last_seq, retry_last = align_ts_packets(
+                        data, last_seq, prev_payload
+                    )
                     if retry_last:
+                        time.sleep(0.01)
                         continue
+                    prev_payload = (
+                        data[:protocol.UDP_REQUEST_LEN]
+                        if len(data) >= protocol.UDP_REQUEST_LEN
+                        else data
+                    )
 
                     last_packet_at = time.monotonic()
                     next_timeout_warning = last_packet_at + 5.0

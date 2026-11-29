@@ -217,6 +217,9 @@ class DongleManager:
         if ip:
             self.ip = ip.strip()
 
+        if self.tcp_sock is not None:
+            self.disconnect()
+
         with self.lock:
             if self.tcp_sock is not None:
                 self._disconnect_internal()
@@ -250,6 +253,12 @@ class DongleManager:
         return True, "Erfolgreich verbunden"
 
     def disconnect(self) -> None:
+        # Stream & Hintergrund-Loops außerhalb von self.lock stoppen, damit
+        # stream_thread beim Senden von 0xF8/0x07 (cmd_stream_release) nicht
+        # gegen self.lock blockiert.
+        self.stop_stream()
+        self._signal_stop.set()
+        self.keepalive_stop.set()
         with self.lock:
             self._disconnect_internal()
 
@@ -273,7 +282,7 @@ class DongleManager:
             self.tcp_sock = None
 
     def _signal_monitor_loop(self) -> None:
-        while not self._signal_stop.wait(2.5):
+        while not self._signal_stop.is_set():
             if not self.tcp_sock:
                 break
             try:
@@ -282,11 +291,17 @@ class DongleManager:
                         break
                     r = protocol.send_recv(self.tcp_sock, protocol.cmd_signal(), 17, "0x02 signal")
                 if len(r) >= 5:
-                    self.signal_locked = bool(r[2] & 0x01)
-                    self.signal_strength = min(100, round(r[3] * 100 / 255))
-                    self.signal_quality = min(100, round(r[4] * 100 / 255))
+                    strength = min(100, max(0, int(r[3])))
+                    quality = min(100, max(0, int(r[4])))
+                    self.signal_strength = strength
+                    self.signal_quality = quality
+                    # 0xF6/0x02 liefert r[2]=0x00 nach 0xF6/0x03-Tune auf WISI OR S2D;
+                    # Lock ist aktiv, sobald Bit 0 gesetzt ist oder SNR/Qualität > 0.
+                    self.signal_locked = bool(r[2] & 0x01) or quality > 0
             except Exception as exc:
                 log.debug("Signal-Poll fehlgeschlagen: %s", exc)
+            if self._signal_stop.wait(2.5):
+                break
 
 
 __all__ = [

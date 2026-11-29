@@ -12,6 +12,7 @@ from ..protocol import protocol
 def align_ts_packets(
     data: bytes,
     last_seq: int,
+    prev_payload: bytes | None = None,
 ) -> tuple[bytes, int, bool]:
     """
     Extrahiert aus einem empfangenen UDP-Block ausgerichtete TS-Pakete.
@@ -26,21 +27,37 @@ def align_ts_packets(
         return b"", last_seq, True
 
     if len(data) >= protocol.UDP_REQUEST_LEN + 64:
-        seq = data[protocol.UDP_REQUEST_LEN + 12]
-        if last_seq < 0:
-            last_seq = seq
-        else:
-            diff = (seq - last_seq) & 0xFF
-            if 1 <= diff < 128:
+        extra = data[protocol.UDP_REQUEST_LEN : protocol.UDP_REQUEST_LEN + 64]
+        seq = extra[12]
+        has_extracsw = extra[:8] == b"EXTRACSW"
+        payload = data[:protocol.UDP_REQUEST_LEN]
+
+        # Einige Dongle-Firmwares (u. a. WISI OR S2D über LAN) schreiben keinen
+        # Blockzähler in extra[12] (dort steht dauerhaft 0x00, ohne "EXTRACSW"-Header).
+        # Sequenzprüfung daher nur anwenden, wenn EXTRACSW oder ein Zähler != 0 aktiv ist;
+        # andernfalls Duplikate über Payload-Vergleich erkennen.
+        if has_extracsw or seq != 0 or last_seq > 0:
+            if last_seq < 0:
                 last_seq = seq
             else:
-                # Duplikat oder Rücksprung: Block verwerfen
+                diff = (seq - last_seq) & 0xFF
+                if 1 <= diff < 128:
+                    last_seq = seq
+                else:
+                    # Duplikat oder Rücksprung: Block verwerfen
+                    return b"", last_seq, True
+        else:
+            last_seq = 0
+            if prev_payload is not None and payload == prev_payload:
                 return b"", last_seq, True
-        payload = data[:protocol.UDP_REQUEST_LEN]
     elif len(data) > protocol.UDP_REQUEST_LEN:
         payload = data[:protocol.UDP_REQUEST_LEN]
+        if prev_payload is not None and payload == prev_payload:
+            return b"", last_seq, True
     else:
         payload = data
+        if prev_payload is not None and payload == prev_payload:
+            return b"", last_seq, True
 
     sync_offset = payload.find(bytes([protocol.TS_SYNC]))
     while sync_offset >= 0:

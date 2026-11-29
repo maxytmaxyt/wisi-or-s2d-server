@@ -9,6 +9,8 @@ Modularer Aufbau (< 300 Zeilen):
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import threading
 import time
@@ -127,7 +129,17 @@ middleware = [
     )
 ]
 
-app = Starlette(routes=routes, middleware=middleware)
+@contextlib.asynccontextmanager
+async def lifespan(_app: Starlette):
+    """Trennt beim Beenden des Servers sauber alle Streams und die Dongle-Verbindung."""
+    try:
+        yield
+    finally:
+        log.info("Server wird beendet – trenne Dongle-Verbindung …")
+        await asyncio.to_thread(manager.disconnect)
+
+
+app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
 
 
 def _auto_connect_worker() -> None:
@@ -185,7 +197,22 @@ def run_ui(
                 pass
         threading.Thread(target=_open, daemon=True).start()
 
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    class _GracefulServer(uvicorn.Server):
+        """Stoppt laufende Streams sofort bei SIGTERM/SIGINT, damit Uvicorn nicht hängt."""
+
+        def handle_exit(self, sig: int, frame: object) -> None:
+            if not self.should_exit:
+                threading.Thread(target=manager.stop_stream, daemon=True).start()
+            super().handle_exit(sig, frame)
+
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="info",
+        timeout_graceful_shutdown=3.0,
+    )
+    _GracefulServer(config).run()
 
 
 if __name__ == "__main__":

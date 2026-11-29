@@ -106,6 +106,13 @@ class StreamEngine:
 
     def stop_stream(self) -> None:
         self.stream_stop_event.set()
+        # Offene HTTP-Clients sofort aufwecken, damit StreamingResponses ohne Wartezeit beenden
+        with self.stream_clients_lock:
+            for q in self.stream_clients:
+                try:
+                    q.put_nowait(b"")
+                except Exception:
+                    pass
         if self.stream_thread:
             if self.stream_thread.is_alive():
                 self.stream_thread.join(timeout=3.0)
@@ -135,6 +142,8 @@ class StreamEngine:
 
     def _run_stream_worker(self, svc: ServiceEntry) -> None:
         def on_chunk(chunk: bytes) -> None:
+            if self.stream_stop_event.is_set():
+                return
             with self.stream_clients_lock:
                 for q in list(self.stream_clients):
                     try:

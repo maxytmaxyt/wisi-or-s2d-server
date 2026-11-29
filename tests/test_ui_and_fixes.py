@@ -236,6 +236,7 @@ class BugfixRegressionTests(unittest.TestCase):
 
         def make_udp_pkt(seq: int) -> bytes:
             extra = bytearray(64)
+            extra[0:8] = b"EXTRACSW"
             extra[12] = seq
             return ts_block + bytes(extra) + (b"USBS" + bytes(9))
 
@@ -249,7 +250,7 @@ class BugfixRegressionTests(unittest.TestCase):
         self.assertFalse(retry2)
         self.assertEqual(seq2, 0)
 
-        # Duplicate seq=0 must be rejected
+        # Duplicate seq=0 must be rejected when EXTRACSW sequence counter is active
         chunk_dup, seq_dup, retry_dup = align_ts_packets(make_udp_pkt(0), seq2)
         self.assertTrue(retry_dup)
         self.assertEqual(seq_dup, 0)
@@ -260,6 +261,66 @@ class BugfixRegressionTests(unittest.TestCase):
         self.assertTrue(retry_old)
         self.assertEqual(seq_old, 1)
         self.assertEqual(chunk_old, b"")
+
+    def test_ts_sync_real_dongle_zero_seq_without_extracsw(self) -> None:
+        from wisi_s2d.core.ts_sync import align_ts_packets
+        from wisi_s2d.protocol import protocol
+
+        ts_a = (b"\x47\x17\xde\x90" + b"\x01" * 184) * 256
+        ts_b = (b"\x47\x17\xde\x91" + b"\x02" * 184) * 256
+        usbs = b"USBS" + bytes(9)
+
+        # Block 0 auf echter Hardware: Metadaten in extra[0..10], extra[12]=0, kein EXTRACSW
+        extra0 = bytearray(64)
+        extra0[:4] = bytes([0x01, 0x00, 0x64, 0x3F])
+        pkt0 = ts_a + bytes(extra0) + usbs
+
+        # Block 1 auf echter Hardware: 64 Nullbytes + USBS
+        pkt1 = ts_b + bytes(64) + usbs
+        pkt1_dup = ts_b + bytes(64) + usbs
+
+        chunk0, seq0, retry0 = align_ts_packets(pkt0, -1, None)
+        self.assertFalse(retry0)
+        self.assertEqual(seq0, 0)
+        self.assertEqual(len(chunk0), protocol.UDP_REQUEST_LEN)
+
+        chunk1, seq1, retry1 = align_ts_packets(pkt1, seq0, ts_a)
+        self.assertFalse(retry1)
+        self.assertEqual(seq1, 0)
+        self.assertEqual(chunk1, ts_b)
+
+        # Echtes Duplikat (gleicher TS-Payload) muss erkannt werden
+        chunk_dup, seq_dup, retry_dup = align_ts_packets(pkt1_dup, seq1, ts_b)
+        self.assertTrue(retry_dup)
+        self.assertEqual(chunk_dup, b"")
+
+    def test_signal_monitor_percent_and_lock_interpretation(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from wisi_s2d.web.streamer import DongleManager
+
+        dm = DongleManager()
+        dm.tcp_sock = MagicMock()
+
+        def run_one_poll(raw_resp: bytes) -> None:
+            def fake_send_recv(_sock, _cmd, _exp, _label):
+                dm._signal_stop.set()
+                return raw_resp
+
+            dm._signal_stop.clear()
+            with patch("wisi_s2d.protocol.protocol.send_recv", side_effect=fake_send_recv):
+                dm._signal_monitor_loop()
+
+        # Reale Antwort auf ZDF HD: r[2]=0x00, r[3]=0x64 (100%), r[4]=0x3c (60%)
+        run_one_poll(bytes.fromhex("f60200643c0000003eee00000000000000"))
+        self.assertEqual(dm.signal_strength, 100)
+        self.assertEqual(dm.signal_quality, 60)
+        self.assertTrue(dm.signal_locked)
+
+        # Kein Signal / kein Lock: r[2]=0x00, r[4]=0x00
+        run_one_poll(bytes.fromhex("f602002000000000000000000000000000"))
+        self.assertEqual(dm.signal_strength, 32)
+        self.assertEqual(dm.signal_quality, 0)
+        self.assertFalse(dm.signal_locked)
 
     def test_epg_mjd_date_normalization(self) -> None:
         from wisi_s2d.cli.epg import normalize_epg_date
@@ -401,6 +462,20 @@ class BugfixRegressionTests(unittest.TestCase):
             transcoder.start_ffmpeg_process("/usr/bin/ffmpeg")
             cmd = mock_popen.call_args[0][0]
             self.assertIn("libx264", cmd)
+
+    def test_app_lifespan_disconnects_manager_on_shutdown(self) -> None:
+        import asyncio
+        from unittest.mock import patch
+        from wisi_s2d.web import state
+        from wisi_s2d.web.app import app as starlette_app
+
+        async def _run_lifespan() -> None:
+            async with starlette_app.router.lifespan_context(starlette_app):
+                pass
+
+        with patch.object(state.manager, "disconnect") as mock_disconnect:
+            asyncio.run(_run_lifespan())
+            mock_disconnect.assert_called_once()
 
 
 if __name__ == "__main__":
