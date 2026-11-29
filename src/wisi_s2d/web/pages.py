@@ -13,7 +13,7 @@ from starlette.responses import HTMLResponse
 from .state import STATIC_DIR
 
 _BASE_CSS = ("tokens.css", "header.css", "gauges.css", "buttons.css", "nav.css", "cards.css")
-_BASE_JS = ("core.js", "connection.js", "status_panels.js", "status_poll.js")
+_BASE_JS = ("core.js", "connection.js", "status_panels.js", "status_poll.js", "pwa_install.js")
 
 _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "tv": {

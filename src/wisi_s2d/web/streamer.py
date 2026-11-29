@@ -20,6 +20,7 @@ from ..core.scan import fetch_dongle_info
 from .auto_timers import AutoTimerManager
 from .channels_mgr import ChannelManager
 from .dongle_proxy import DongleProxyServer
+from .hls import HlsManager
 from .playlist import generate_m3u_playlist
 from .satip import SatIpServer
 from .scanner import TunerScanner
@@ -66,6 +67,7 @@ class DongleManager:
         self.ch_mgr.on_epg_updated = lambda: self.auto_timers.scan_epg_and_schedule()
         self.scanner = TunerScanner(self)
         self.engine = StreamEngine(self)
+        self.hls_mgr = HlsManager(self)
         self.dongle_proxy: DongleProxyServer | None = None
         self.satip_server: SatIpServer | None = None
 
@@ -174,6 +176,7 @@ class DongleManager:
         return self.engine.start_stream(prog_idx)
 
     def stop_stream(self) -> None:
+        self.hls_mgr.stop_live()
         self.engine.stop_stream()
 
     def subscribe_client(self) -> queue.Queue[bytes]:

@@ -26,6 +26,11 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (e) {}
     });
 
+    vid.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
+      const btn = document.getElementById('btnAirplay');
+      if (btn) btn.style.display = e.availability === 'available' ? 'inline-flex' : 'none';
+    });
+
     vid.addEventListener('waiting', () => {
       if (!activeProgIdx || activeProgIdx <= 0 || _stallTimer) return;
       _stallTimer = setTimeout(() => {

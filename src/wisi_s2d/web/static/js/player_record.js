@@ -48,9 +48,12 @@ function playRecordedFile(filename) {
   if (ftaBadge) { ftaBadge.className = 'tag fta'; ftaBadge.textContent = 'Aufnahme'; }
   const nowEl = document.getElementById('playerNowPlaying');
   if (nowEl) nowEl.textContent = 'Wiedergabe einer gespeicherten Aufnahme';
-  const playUrl = filename.toLowerCase().endsWith('.mp4')
+  const isMp4 = filename.toLowerCase().endsWith('.mp4');
+  const playUrl = isMp4
     ? `${window.location.origin}/api/recordings/${encodeURIComponent(filename)}`
-    : `${window.location.origin}/api/recordings/stream/${encodeURIComponent(filename)}`;
+    : (isAppleSafariBrowser(vid)
+      ? `${window.location.origin}/api/recordings/hls/${encodeURIComponent(filename)}/index.m3u8`
+      : `${window.location.origin}/api/recordings/stream/${encodeURIComponent(filename)}`);
   setStandbyVisible(false);
   setTimeshiftEnabled(false);
   vid.src = playUrl;

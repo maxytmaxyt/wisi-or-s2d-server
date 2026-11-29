@@ -6,7 +6,7 @@ Offener Python-Client, **Virtueller Dongle-Proxy** und modulares **Web Control C
 
 - **Virtueller Dongle-Proxy (TCP `:8802` / UDP `:8800`):** Gibt sich im Heimnetz für die offizielle **TV2Smart / WISI OR S2D App** als echter Dongle aus. Rohe AES-128-ECB-TS-Blöcke werden direkt an die App durchgereicht, sodass Entschlüsselung und Video-Decodierung mit **0 % CPU-/Transcoding-Last** auf dem Smartphone/Tablet/TV laufen.
 - **SAT>IP-Server (`RTSP` + `SSDP`):** Stellt den Dongle über `/satip/desc.xml` und RTSP/RTP (`PT=33`, Port `554` / Fallback `8554`) für TVHeadend, Kodi & SAT>IP-Clients bereit (`--no-satip` zum Deaktivieren).
-- **Modulare Web-UI mit 5 Unterseiten & PWA:** Live TV (`/`), EPG (`/epg` inkl. Detailabruf & Idle-EPG-Crawler), Tuner (`/tuner`), Aufnahmen & Auto-/Serien-Timer (`/recordings` inkl. `.nfo`/`.jpg`/`.mp4`/Quota), System (`/system` inkl. Proxy-Steuerung, Web-Update & Prometheus `/metrics`) sowie optionaler Passwortschutz (`--password`).
+- **Modulare Web-UI mit 5 Unterseiten, Safari-HLS & PWA/App-Clip:** Live TV (`/`), EPG (`/epg` inkl. Detailabruf & Idle-EPG-Crawler), Tuner (`/tuner`), Aufnahmen & Auto-/Serien-Timer (`/recordings` inkl. `.nfo`/`.jpg`/`.mp4`/Quota), System (`/system` inkl. Proxy-Steuerung, Web-Update & Prometheus `/metrics`), natives Apple **HLS (`.m3u8`)** inkl. AirPlay/iOS-Vollbild, **PWA** (`/sw.js`), **iOS WebClip (`.mobileconfig`)** & Instant-Mini-Player (`/clip`) sowie optionaler Passwortschutz (`--password`).
 - **Multi-Client & VLC:** Gleichzeitiges HTTP-Streaming und M3U-Playlist (`/playlist.m3u` bzw. `/playlist.m3u?fav=1`).
 - **24/7-Betrieb:** Auto-Reconnect, Keep-Alive-Watchdog, begrenzter Timeshift-Puffer und sauberes Shutdown-Handling.
 
@@ -41,12 +41,12 @@ wisi --ui --no-satip             # SAT>IP-Server deaktivieren
 wisi --ui --password GEHEIM      # Optionales UI-Passwort aktivieren
 wisi --discover                  # Dongle im Netzwerk suchen
 wisi --channels                  # Kanalliste anzeigen
-python -m unittest discover -s tests -v   # 59 Unit- & Integrationstests
+python -m unittest discover -s tests -v   # 60 Unit- & Integrationstests
 ```
 
 - [`src/`](src/) – Python-Paket [`wisi_s2d`](src/wisi_s2d/) (`protocol/`, `core/`, `cli/`, `web/`, `tools/`)
 - [`setup/`](setup/) – Modulare Installations- & Netzwerk-Skripte (`setup.sh` → `setup/main.sh`)
 - [`scripts/`](scripts/) – Plattform-Helfer (Raspberry Pi, Windows, systemd-Unit, Dongle-Finder)
-- [`tests/`](tests/) – Test-Suite (59 Tests)
+- [`tests/`](tests/) – Test-Suite (60 Tests)
 - [`research/`](research/) – Reverse-Engineering-Dokumentation (`PROTOCOL.md`, `DETAILS.md`, `stream.md`, `apk_reverse_engineering.md`)
 - [`ROADMAP.md`](ROADMAP.md) – Umgesetzte & hardwareabhängige Meilensteine

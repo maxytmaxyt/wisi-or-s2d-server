@@ -13,6 +13,8 @@ Starlette-Backend für Web-Dashboard, Multi-Client-HTTP-Streaming, Aufnahmen, Ti
 | [`state.py`](state.py) | Gemeinsame `DongleManager`-Instanz & `STATIC_DIR` |
 | [`streamer.py`](streamer.py) | `DongleManager` – zentrale Steuerung, Signal-Monitor & 24/7-Auto-Reconnect |
 | [`stream_engine.py`](stream_engine.py) | `StreamEngine` – UDP-Verteilung, Codec-Cache & begrenzter Timeshift-Puffer (256 MB) |
+| [`hls.py`](hls.py) | `HlsManager` – Apple Safari / iOS HLS (`.m3u8` + `.ts`) Live- & Aufnahme-Streaming |
+| [`pwa.py`](pwa.py) | PNG-Icons, Service Worker (`/sw.js`), `.mobileconfig` WebClip, AASA & Mini-App (`/clip`) |
 | [`transcoder.py`](transcoder.py) | `smart_stream_generator()` – PMT-basiertes Remuxing/VA-API-Deinterlacing + CPU-Fallback |
 | [`channels_mgr.py`](channels_mgr.py) | `ChannelManager` – Kanalliste, Live-/Idle-EPG-Crawler, Details (`0xF6/0x35+0x36`), Bouquets & Favoriten |
 | [`scheduler.py`](scheduler.py) | `RecordingScheduler` – Aufnahmen, wiederkehrende Timer, Konfliktschutz & Post-Processing-Trigger |

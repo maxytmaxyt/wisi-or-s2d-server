@@ -8,7 +8,10 @@ async function togglePip() {
   try {
     if (document.pictureInPictureElement) await document.exitPictureInPicture();
     else if (document.pictureInPictureEnabled && vid.requestPictureInPicture) await vid.requestPictureInPicture();
-    else showToast('Bild-in-Bild wird nicht unterstützt.', 'error');
+    else if (vid.webkitSupportsPresentationMode && vid.webkitSupportsPresentationMode('picture-in-picture')) {
+      const nextMode = vid.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
+      vid.webkitSetPresentationMode(nextMode);
+    } else showToast('Bild-in-Bild wird nicht unterstützt.', 'error');
   } catch (err) {
     showToast('Bild-in-Bild fehlgeschlagen: ' + err.message, 'error');
   }
@@ -17,8 +20,24 @@ async function togglePip() {
 function toggleFullscreen() {
   const vid = document.getElementById('videoElement');
   if (!vid) return;
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else if (vid.requestFullscreen) vid.requestFullscreen().catch(() => {});
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document);
+  } else if (vid.requestFullscreen) {
+    vid.requestFullscreen().catch(() => {});
+  } else if (vid.webkitRequestFullscreen) {
+    vid.webkitRequestFullscreen();
+  } else if (vid.webkitEnterFullscreen) {
+    vid.webkitEnterFullscreen();
+  }
+}
+
+function showAirplayPicker() {
+  const vid = document.getElementById('videoElement');
+  if (vid && typeof vid.webkitShowPlaybackTargetPicker === 'function') {
+    vid.webkitShowPlaybackTargetPicker();
+  } else {
+    showToast('AirPlay wird von diesem Browser nicht unterstützt.', 'info');
+  }
 }
 
 async function stopStream() {

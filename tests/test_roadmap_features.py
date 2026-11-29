@@ -332,6 +332,55 @@ class RoadmapFeatureTests(unittest.TestCase):
             200,
         )
 
+    def test_safari_hls_pwa_app_clip_and_mobileconfig(self) -> None:
+        from wisi_s2d.web.hls import _build_ffmpeg_live_hls_cmd
+
+        cmd_h264 = _build_ffmpeg_live_hls_cmd("ffmpeg", Path("/tmp/hls"), video_codec="h264", is_radio=False)
+        self.assertIn("copy", cmd_h264)
+        self.assertIn("aac", cmd_h264)
+        self.assertIn("hls", cmd_h264)
+
+        with patch.object(manager.hls_mgr, "get_live_playlist", return_value=(True, "#EXTM3U\n#EXTINF:2.0,\nseg_00001.ts\n")):
+            st, hdrs, raw = _http_call("GET", "/api/hls/101/index.m3u8")
+            self.assertEqual(st, 200)
+            self.assertIn("application/vnd.apple.mpegurl", hdrs.get("content-type", ""))
+            self.assertIn("seg_00001.ts", raw.decode())
+
+        st_sw, hdrs_sw, raw_sw = _http_call("GET", "/sw.js")
+        self.assertEqual(st_sw, 200)
+        self.assertIn("CACHE_NAME", raw_sw.decode())
+        self.assertEqual(hdrs_sw.get("service-worker-allowed"), "/")
+
+        st_ico, hdrs_ico, raw_ico = _http_call("GET", "/icon-192.png")
+        self.assertEqual(st_ico, 200)
+        self.assertEqual(hdrs_ico.get("content-type"), "image/png")
+        self.assertTrue(raw_ico.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        st_mc, hdrs_mc, raw_mc = _http_call("GET", "/wisi-s2d.mobileconfig?clip=1")
+        self.assertEqual(st_mc, 200)
+        self.assertIn("x-apple-aspen-config", hdrs_mc.get("content-type", ""))
+        self.assertIn(b"com.apple.webClip.managed", raw_mc)
+        self.assertIn(b"/clip", raw_mc)
+
+        os.environ["WISI_APPLE_APPCLIP_ID"] = "TEAM123.de.wisi.s2d.Clip"
+        st_aasa, _, raw_aasa = _http_call("GET", "/.well-known/apple-app-site-association")
+        self.assertEqual(st_aasa, 200)
+        self.assertIn("TEAM123.de.wisi.s2d.Clip", json.loads(raw_aasa.decode())["appclips"]["apps"])
+
+        st_clip, _, raw_clip = _http_call("GET", "/clip")
+        self.assertEqual(st_clip, 200)
+        clip_html = raw_clip.decode()
+        self.assertIn("webkit-playsinline", clip_html)
+        self.assertIn("x-webkit-airplay", clip_html)
+        self.assertIn("/clip/manifest.webmanifest", clip_html)
+
+        st_home, _, raw_home = _http_call("GET", "/")
+        self.assertEqual(st_home, 200)
+        home_html = raw_home.decode()
+        self.assertIn("apple-mobile-web-app-capable", home_html)
+        self.assertIn("apple-touch-icon", home_html)
+        self.assertIn("pwa_install.js", home_html)
+
 
 if __name__ == "__main__":
     unittest.main()

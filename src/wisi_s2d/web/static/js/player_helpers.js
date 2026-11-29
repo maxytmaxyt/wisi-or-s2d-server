@@ -29,6 +29,14 @@ function _syncPlayerNowPlaying(ch) {
   }
 }
 
+function isAppleSafariBrowser(videoEl) {
+  const el = videoEl || document.getElementById('videoElement');
+  if (!el || !el.canPlayType || !el.canPlayType('application/vnd.apple.mpegurl')) return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return true;
+  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/i.test(ua);
+}
+
 function ensureMpegtsLoaded() {
   if (typeof window.mpegts !== 'undefined') return Promise.resolve(window.mpegts);
   if (_mpegtsLoadPromise) return _mpegtsLoadPromise;

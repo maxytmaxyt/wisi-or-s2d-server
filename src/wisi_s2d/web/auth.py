@@ -25,7 +25,21 @@ if TYPE_CHECKING:
 
 COOKIE_NAME = "wisi_session"
 _SESSION_SECRET = os.urandom(32)
-_PUBLIC_PATHS = {"/login", "/api/auth/login", "/api/auth/status", "/manifest.webmanifest", "/satip/desc.xml"}
+_PUBLIC_PATHS = {
+    "/login",
+    "/api/auth/login",
+    "/api/auth/status",
+    "/manifest.webmanifest",
+    "/clip/manifest.webmanifest",
+    "/sw.js",
+    "/icon-180.png",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/apple-touch-icon.png",
+    "/wisi-s2d.mobileconfig",
+    "/.well-known/apple-app-site-association",
+    "/satip/desc.xml",
+}
 
 
 def is_auth_enabled(settings_mgr: SettingsManager) -> bool:

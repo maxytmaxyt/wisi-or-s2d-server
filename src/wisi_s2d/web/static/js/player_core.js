@@ -4,6 +4,9 @@
 
 function buildStreamUrl(progIdx) {
   const mode = document.getElementById('streamModeSelect')?.value || 'auto';
+  if (mode === 'hls' || (mode === 'auto' && isAppleSafariBrowser())) {
+    return `${window.location.origin}/api/hls/${progIdx}/index.m3u8`;
+  }
   const base = `${window.location.origin}/api/stream/${progIdx}`;
   if (mode === 'raw') return `${base}?raw=1`;
   if (mode === '1') return `${base}?transcode=1`;
@@ -23,12 +26,24 @@ async function playChannel(progIdx, name, fta) {
   try { localStorage.setItem('wisi_last_prog_idx', String(progIdx)); } catch (e) {}
 
   const videoEl = document.getElementById('videoElement');
+  const mode = document.getElementById('streamModeSelect')?.value || 'auto';
   const streamUrl = buildStreamUrl(progIdx);
+  const useHls = mode === 'hls' || (mode === 'auto' && isAppleSafariBrowser(videoEl));
   destroyMpegtsPlayer();
   if (videoEl) { videoEl.removeAttribute('src'); videoEl.load(); }
   setStandbyVisible(false);
-  setTimeshiftEnabled(true);
+  setTimeshiftEnabled(!useHls);
   if (typeof updateActiveChannelRow === 'function') updateActiveChannelRow(prevIdx, activeProgIdx);
+
+  if (useHls && videoEl) {
+    _playerRetryCount = 0;
+    const pipeBadge = document.getElementById('playerPipelineBadge');
+    if (pipeBadge) { pipeBadge.style.display = 'inline-block'; pipeBadge.textContent = 'Safari HLS'; }
+    videoEl.src = streamUrl;
+    videoEl.play().catch(() => {});
+    showToast('Safari HLS gestartet: ' + name);
+    return;
+  }
 
   try { await ensureMpegtsLoaded(); } catch (err) { console.warn('[Player]', err); }
   if (activeProgIdx !== progIdx || !videoEl) return;
@@ -46,14 +61,14 @@ async function playChannel(progIdx, name, fta) {
         showToast(`Stream unterbrochen – Neuverbindung (${_playerRetryCount}/3)…`);
         _playerRetryTimer = setTimeout(() => { if (activeProgIdx === progIdx) playChannel(progIdx, name, fta); }, 1200 * _playerRetryCount);
       } else if (type === mpegts.ErrorTypes.MEDIA_ERROR || (detail && String(detail).includes('codec'))) {
-        showToast('Codec-Hinweis: Teste "Transcode (H.264)" oder "VLC".', 'error');
+        showToast('Codec-Hinweis: Teste "Safari / iOS (HLS)", "Transcode (H.264)" oder "VLC".', 'error');
       }
     });
     player.attachMediaElement(videoEl);
     player.load();
     player.play().catch(() => {});
   } else {
-    videoEl.src = streamUrl;
+    videoEl.src = `${window.location.origin}/api/hls/${progIdx}/index.m3u8`;
     videoEl.play().catch(() => {});
   }
   showToast('Kanal gewählt: ' + name);

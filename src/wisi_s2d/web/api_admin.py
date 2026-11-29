@@ -5,16 +5,25 @@ api_admin.py – Erweiterte REST-Endpunkte für EPG-Details, Auto-Timer, SAT>IP,
 from __future__ import annotations
 
 import asyncio
-import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .auth import COOKIE_NAME, check_credentials, is_auth_enabled, render_login_page, sign_session_cookie
+from .pwa import (
+    render_aasa_json,
+    render_clip_page,
+    render_manifest_json,
+    render_mobileconfig,
+    render_png_icon,
+    render_service_worker_js,
+)
 from .satip import build_satip_description_xml
+from .scheduler import RECORDINGS_DIR
 from .state import manager
 from .telemetry import render_prometheus_metrics
 
@@ -249,15 +258,128 @@ async def api_auth_logout(request: Request) -> Response:
 
 
 async def api_manifest_webmanifest(request: Request) -> Response:
-    manifest = {
-        "name": "WISI OR S2D Control Center",
-        "short_name": "WISI S2D",
-        "start_url": "/",
-        "display": "standalone",
-        "background_color": "#0a0e17",
-        "theme_color": "#111827",
-        "icons": [
-            {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"},
-        ],
-    }
-    return Response(json.dumps(manifest, indent=2), media_type="application/manifest+json")
+    return Response(render_manifest_json("/"), media_type="application/manifest+json")
+
+
+async def api_clip_manifest_webmanifest(request: Request) -> Response:
+    return Response(
+        render_manifest_json("/clip", short_name="WISI Clip", name="WISI OR S2D Mini-Player"),
+        media_type="application/manifest+json",
+    )
+
+
+async def api_service_worker_js(request: Request) -> Response:
+    return Response(
+        render_service_worker_js(),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
+
+
+async def api_png_icon(request: Request) -> Response:
+    raw_size = request.path_params.get("size", "192")
+    try:
+        size = int(raw_size)
+    except ValueError:
+        size = 192
+    if request.url.path == "/apple-touch-icon.png":
+        size = 180
+    return Response(
+        render_png_icon(size),
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
+async def api_mobileconfig(request: Request) -> Response:
+    is_clip = request.query_params.get("clip", "") in ("1", "true", "yes")
+    target = "/clip" if is_clip else "/"
+    label = "WISI S2D Clip" if is_clip else "WISI OR S2D"
+    data = render_mobileconfig(str(request.base_url), target_path=target, label=label)
+    fname = "wisi-s2d-clip.mobileconfig" if is_clip else "wisi-s2d.mobileconfig"
+    return Response(
+        data,
+        media_type="application/x-apple-aspen-config",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+async def api_aasa(request: Request) -> Response:
+    return Response(render_aasa_json(), media_type="application/json")
+
+
+async def api_clip_page(request: Request) -> HTMLResponse:
+    raw_idx = request.path_params.get("prog_idx")
+    init_idx: int | None = None
+    if raw_idx:
+        try:
+            init_idx = int(str(raw_idx), 0)
+        except ValueError:
+            init_idx = None
+    chs = [{"prog_idx": c.prog_idx, "name": c.name} for c in manager.channels] or [
+        {"prog_idx": s.prog_idx, "name": s.name} for s in manager.services
+    ]
+    return HTMLResponse(
+        render_clip_page(chs, initial_prog_idx=init_idx),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
+async def api_hls_live_playlist(request: Request) -> Response:
+    try:
+        prog_idx = int(str(request.path_params.get("prog_idx", "")), 0)
+    except ValueError:
+        return Response("Ungültiger prog_idx", status_code=400)
+    if (
+        manager.active_timer_id
+        and manager.recording_active
+        and manager.active_service
+        and manager.active_service.prog_idx != prog_idx
+    ):
+        return Response("Geplante Timer-Aufnahme läuft auf einem anderen Kanal.", status_code=409)
+
+    ok, m3u8_or_err = await asyncio.to_thread(manager.hls_mgr.get_live_playlist, prog_idx)
+    if not ok:
+        return Response(m3u8_or_err, status_code=503)
+    return Response(
+        m3u8_or_err,
+        media_type="application/vnd.apple.mpegurl",
+        headers={"Cache-Control": "no-cache, no-store", "Access-Control-Allow-Origin": "*"},
+    )
+
+
+async def api_hls_live_segment(request: Request) -> Response:
+    try:
+        prog_idx = int(str(request.path_params.get("prog_idx", "")), 0)
+    except ValueError:
+        return Response("Ungültiger prog_idx", status_code=400)
+    seg = str(request.path_params.get("segment", ""))
+    seg_path = await asyncio.to_thread(manager.hls_mgr.get_live_segment, prog_idx, seg)
+    if seg_path is None:
+        return Response("Segment nicht gefunden", status_code=404)
+    return FileResponse(str(seg_path), media_type="video/mp2t", headers={"Cache-Control": "no-cache"})
+
+
+async def api_hls_recording_playlist(request: Request) -> Response:
+    safe_name = os.path.basename(str(request.path_params.get("filename", "")))
+    rec_path = RECORDINGS_DIR / safe_name
+    if not rec_path.is_file():
+        return Response("Datei nicht gefunden", status_code=404)
+    ok, m3u8_or_err = await asyncio.to_thread(manager.hls_mgr.get_recording_hls_playlist, rec_path)
+    if not ok:
+        return Response(m3u8_or_err, status_code=503)
+    return Response(
+        m3u8_or_err,
+        media_type="application/vnd.apple.mpegurl",
+        headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"},
+    )
+
+
+async def api_hls_recording_segment(request: Request) -> Response:
+    safe_name = os.path.basename(str(request.path_params.get("filename", "")))
+    seg = str(request.path_params.get("segment", ""))
+    rec_path = RECORDINGS_DIR / safe_name
+    seg_path = await asyncio.to_thread(manager.hls_mgr.get_recording_hls_segment, rec_path, seg)
+    if seg_path is None:
+        return Response("Segment nicht gefunden", status_code=404)
+    return FileResponse(str(seg_path), media_type="video/mp2t", headers={"Cache-Control": "no-cache"})

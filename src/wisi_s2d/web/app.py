@@ -24,6 +24,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .api_admin import (
+    api_aasa,
     api_auth_login,
     api_auth_logout,
     api_auth_status,
@@ -33,14 +34,23 @@ from .api_admin import (
     api_auto_timers_scan,
     api_bouquets,
     api_channel_lcn,
+    api_clip_manifest_webmanifest,
+    api_clip_page,
     api_epg_detail,
+    api_hls_live_playlist,
+    api_hls_live_segment,
+    api_hls_recording_playlist,
+    api_hls_recording_segment,
     api_login_page,
     api_manifest_webmanifest,
     api_metrics,
+    api_mobileconfig,
+    api_png_icon,
     api_proxy_disconnect_client,
     api_proxy_toggle,
     api_satip_desc_xml,
     api_satip_status,
+    api_service_worker_js,
     api_settings_get,
     api_settings_update,
     api_update_check,
@@ -105,8 +115,16 @@ routes = [
     Route("/tuner", endpoint=page_tuner, methods=["GET"]),
     Route("/recordings", endpoint=page_recordings, methods=["GET"]),
     Route("/system", endpoint=page_system, methods=["GET"]),
+    Route("/clip", endpoint=api_clip_page, methods=["GET"]),
+    Route("/clip/{prog_idx}", endpoint=api_clip_page, methods=["GET"]),
     Route("/login", endpoint=api_login_page, methods=["GET"]),
     Route("/manifest.webmanifest", endpoint=api_manifest_webmanifest, methods=["GET"]),
+    Route("/clip/manifest.webmanifest", endpoint=api_clip_manifest_webmanifest, methods=["GET"]),
+    Route("/sw.js", endpoint=api_service_worker_js, methods=["GET"]),
+    Route("/apple-touch-icon.png", endpoint=api_png_icon, methods=["GET"]),
+    Route("/icon-{size}.png", endpoint=api_png_icon, methods=["GET"]),
+    Route("/wisi-s2d.mobileconfig", endpoint=api_mobileconfig, methods=["GET"]),
+    Route("/.well-known/apple-app-site-association", endpoint=api_aasa, methods=["GET"]),
     Route("/metrics", endpoint=api_metrics, methods=["GET"]),
     Route("/satip/desc.xml", endpoint=api_satip_desc_xml, methods=["GET"]),
     Route("/playlist.m3u", endpoint=api_playlist_m3u, methods=["GET"]),
@@ -138,10 +156,14 @@ routes = [
     Route("/api/auth/logout", endpoint=api_auth_logout, methods=["POST"]),
     Route("/api/stream/stop", endpoint=api_stream_stop, methods=["POST"]),
     Route("/api/stream/{prog_idx}", endpoint=api_stream_video, methods=["GET"]),
+    Route("/api/hls/{prog_idx}/index.m3u8", endpoint=api_hls_live_playlist, methods=["GET"]),
+    Route("/api/hls/{prog_idx}/{segment}", endpoint=api_hls_live_segment, methods=["GET"]),
     Route("/api/record/start", endpoint=api_record_start, methods=["POST"]),
     Route("/api/record/stop", endpoint=api_record_stop, methods=["POST"]),
     Route("/api/timeshift/save", endpoint=api_timeshift_save, methods=["POST"]),
     Route("/api/recordings", endpoint=api_recordings_list, methods=["GET"]),
+    Route("/api/recordings/hls/{filename}/index.m3u8", endpoint=api_hls_recording_playlist, methods=["GET"]),
+    Route("/api/recordings/hls/{filename}/{segment}", endpoint=api_hls_recording_segment, methods=["GET"]),
     Route("/api/recordings/stream/{filename:path}", endpoint=api_recording_stream, methods=["GET"]),
     Route("/api/recordings/convert", endpoint=api_recordings_convert, methods=["POST"]),
     Route("/api/recordings/decrypt", endpoint=api_recordings_decrypt, methods=["POST"]),
@@ -185,6 +207,7 @@ async def lifespan(_app: Starlette):
         log.info("Server wird beendet – trenne Dongle-Verbindung …")
         await asyncio.to_thread(manager.stop_satip)
         await asyncio.to_thread(manager.stop_dongle_proxy)
+        await asyncio.to_thread(manager.hls_mgr.stop_all)
         await asyncio.to_thread(manager.disconnect)
 
 
