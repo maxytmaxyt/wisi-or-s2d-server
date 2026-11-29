@@ -34,7 +34,7 @@ async function promptInstallApp() {
     return;
   }
   if (isIosDevice()) {
-    if (confirm('iOS Installation:\n• Safari Teilen → „Zum Home-Bildschirm“, ODER\n• OK klicken, um das Vollbild-WebClip-Profil (.mobileconfig) zu laden?')) {
+    if (confirm('iOS 26 Installation:\n• Safari Teilen → „Zum Home-Bildschirm“ („Als Web-App öffnen“ an), ODER\n• OK klicken → Profil (.mobileconfig) laden & binnen 8 Min. unter Einstellungen → Allgemein → VPN & Geräteverwaltung installieren?')) {
       window.location.href = '/wisi-s2d.mobileconfig';
     }
     return;

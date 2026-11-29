@@ -340,6 +340,10 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("aac", cmd_h264)
         self.assertIn("hls", cmd_h264)
 
+        cmd_mpeg2 = _build_ffmpeg_live_hls_cmd("ffmpeg", Path("/tmp/hls"), video_codec=None, is_radio=False)
+        self.assertIn("-g", cmd_mpeg2)
+        self.assertIn("50", cmd_mpeg2)
+
         with patch.object(manager.hls_mgr, "get_live_playlist", return_value=(True, "#EXTM3U\n#EXTINF:2.0,\nseg_00001.ts\n")):
             st, hdrs, raw = _http_call("GET", "/api/hls/101/index.m3u8")
             self.assertEqual(st, 200)
@@ -361,6 +365,10 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("x-apple-aspen-config", hdrs_mc.get("content-type", ""))
         self.assertIn(b"com.apple.webClip.managed", raw_mc)
         self.assertIn(b"/clip", raw_mc)
+        self.assertIn(b"<key>IgnoreManifestScope</key>\n      <true/>", raw_mc)
+
+        _, _, raw_mc_main = _http_call("GET", "/wisi-s2d.mobileconfig")
+        self.assertNotEqual(raw_mc, raw_mc_main)
 
         os.environ["WISI_APPLE_APPCLIP_ID"] = "TEAM123.de.wisi.s2d.Clip"
         st_aasa, _, raw_aasa = _http_call("GET", "/.well-known/apple-app-site-association")

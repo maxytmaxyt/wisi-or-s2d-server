@@ -20,6 +20,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+from ..core.ts_probe import probe_ts_codecs
 from .transcoder import _lower_process_priority, find_ffmpeg, find_vaapi_device
 
 if TYPE_CHECKING:
@@ -79,6 +80,12 @@ def _build_ffmpeg_live_hls_cmd(
                 "3.1",
                 "-pix_fmt",
                 "yuv420p",
+                "-g",
+                "50",
+                "-keyint_min",
+                "25",
+                "-sc_threshold",
+                "0",
                 "-crf",
                 "23",
             ])
@@ -111,7 +118,35 @@ class _LiveHlsSession:
         self.last_access = time.monotonic()
         self.proc: subprocess.Popen[bytes] | None = None
         self.client_q: queue.Queue[bytes] | None = None
+        self._initial_chunks: list[bytes] = []
         self._feeder_thread: threading.Thread | None = None
+
+    def _probe_initial_codec(self, service_id: int) -> str | None:
+        if self.client_q is None:
+            return None
+        probe_buf = bytearray()
+        deadline = time.monotonic() + 2.5
+        probe_deadline: float | None = None
+        while len(probe_buf) < 262144 and not self.stop_event.is_set():
+            now = time.monotonic()
+            limit = probe_deadline if probe_deadline is not None else deadline
+            if now >= limit:
+                break
+            try:
+                chunk = self.client_q.get(timeout=0.15)
+            except queue.Empty:
+                continue
+            if not chunk:
+                break
+            if probe_deadline is None:
+                probe_deadline = time.monotonic() + 0.8
+            self._initial_chunks.append(chunk)
+            probe_buf.extend(chunk)
+            info = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
+            if info is not None:
+                self.manager.engine.codec_cache[self.prog_idx] = info
+                return info.video_codec
+        return None
 
     def start(self) -> bool:
         shutil.rmtree(self.out_dir, ignore_errors=True)
@@ -120,8 +155,12 @@ class _LiveHlsSession:
         cached = self.manager.engine.codec_cache.get(self.prog_idx)
         video_codec = cached.video_codec if cached else None
         is_radio = svc.is_radio if svc else False
+        service_id = svc.service_id if svc else 0
 
         self.client_q = self.manager.subscribe_client()
+        if video_codec is None and not is_radio:
+            video_codec = self._probe_initial_codec(service_id)
+
         cmd = _build_ffmpeg_live_hls_cmd(
             self.ffmpeg_bin, self.out_dir, video_codec=video_codec, is_radio=is_radio
         )
@@ -152,6 +191,12 @@ class _LiveHlsSession:
         if stdin is None:
             return
         try:
+            for pre in self._initial_chunks:
+                if self.stop_event.is_set() or self.proc.poll() is not None:
+                    break
+                stdin.write(pre)
+            self._initial_chunks.clear()
+            stdin.flush()
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
                     chunk = self.client_q.get(timeout=0.5)

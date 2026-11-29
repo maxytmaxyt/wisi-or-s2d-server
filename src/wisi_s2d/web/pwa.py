@@ -22,6 +22,8 @@ import zlib
 
 _UUID_PROFILE = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-webclip-profile"))
 _UUID_CLIP = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-webclip-payload"))
+_UUID_MINI_PROFILE = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-miniclip-profile"))
+_UUID_MINI_CLIP = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-miniclip-payload"))
 
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
@@ -150,13 +152,17 @@ self.addEventListener('fetch', (event) => {
 
 
 def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WISI OR S2D") -> bytes:
-    """Erstellt ein signierbares Apple iOS/iPadOS .mobileconfig WebClip-Profil."""
+    """Erstellt ein iOS/iPadOS .mobileconfig WebClip-Profil (Vollbild + eigenständige UUID)."""
     clean_base = base_url.rstrip("/")
     clean_path = target_path if target_path.startswith("/") else f"/{target_path}"
     full_url = f"{clean_base}{clean_path}"
     icon_b64 = base64.b64encode(render_png_icon(180)).decode("ascii")
     safe_label = html.escape(label)
     safe_url = html.escape(full_url)
+    is_mini = clean_path.startswith("/clip")
+    prof_uuid = _UUID_MINI_PROFILE if is_mini else _UUID_PROFILE
+    clip_uuid = _UUID_MINI_CLIP if is_mini else _UUID_CLIP
+    kind_slug = "miniclip" if is_mini else "webclip"
 
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -170,7 +176,7 @@ def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WIS
       <key>Icon</key>
       <data>{icon_b64}</data>
       <key>IgnoreManifestScope</key>
-      <false/>
+      <true/>
       <key>IsRemovable</key>
       <true/>
       <key>Label</key>
@@ -180,11 +186,11 @@ def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WIS
       <key>PayloadDisplayName</key>
       <string>{safe_label} WebClip</string>
       <key>PayloadIdentifier</key>
-      <string>de.wisi.s2d.webclip.{_UUID_CLIP}</string>
+      <string>de.wisi.s2d.{kind_slug}.{clip_uuid}</string>
       <key>PayloadType</key>
       <string>com.apple.webClip.managed</string>
       <key>PayloadUUID</key>
-      <string>{_UUID_CLIP}</string>
+      <string>{clip_uuid}</string>
       <key>PayloadVersion</key>
       <integer>1</integer>
       <key>Precomposed</key>
@@ -196,7 +202,7 @@ def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WIS
   <key>PayloadDisplayName</key>
   <string>{safe_label} (iOS App-Installation)</string>
   <key>PayloadIdentifier</key>
-  <string>de.wisi.s2d.profile.{_UUID_PROFILE}</string>
+  <string>de.wisi.s2d.profile.{kind_slug}.{prof_uuid}</string>
   <key>PayloadOrganization</key>
   <string>WISI OR S2D Server</string>
   <key>PayloadRemovalDisallowed</key>
@@ -204,7 +210,7 @@ def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WIS
   <key>PayloadType</key>
   <string>Configuration</string>
   <key>PayloadUUID</key>
-  <string>{_UUID_PROFILE}</string>
+  <string>{prof_uuid}</string>
   <key>PayloadVersion</key>
   <integer>1</integer>
 </dict>
