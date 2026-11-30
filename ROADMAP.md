@@ -1,47 +1,47 @@
 # Roadmap – WISI OR S2D Server & Control Center
 
-Übersicht umgesetzter und noch ausstehender (hardwareabhängiger) Weiterentwicklungen für den **WISI OR S2D** (TiViCon TC711CXD / Schwaiger DSRD0100) DVB-over-IP-Server.
+Übersicht umgesetzter und geplanter Weiterentwicklungen für den **WISI OR S2D** (TiViCon TC711CXD / Schwaiger DSRD0100) DVB-over-IP-Server.
 
-> **Aktueller Stand:** APIX-Protokoll (`0xF6`/`0xF8`/`0xF9`/`0xFA`/`0xFB`), gebatchte AES-128-ECB-Entschlüsselung, Intel VA-API-Transcoding mit 0-ms-Codec-Cache, 5-seitige modulare Web-UI (`/`, `/epg`, `/tuner`, `/recordings`, `/system`), Virtueller Dongle-Proxy (`8802/tcp`, `8800/udp`), SAT>IP-Server (`RTSP`/`RTP`/`SSDP`), Idle-EPG-Crawler, Auto-Timer, Post-Processing, Prometheus `/metrics`, PWA-Manifest, optionales Login sowie `setup.sh` & `update.sh` sind umgesetzt.
-
----
-
-## Phase 1 – Streaming, EPG & Empfang
-
-- [x] **EPG-Detailbeschreibungen (`0xF6/0x35` & `0xF6/0x36`):** On-Demand-Abruf über `fetch_event_description()`, gecacht unter `GET /api/epg/detail` mit **Details**-Button in `/epg`.
-- [x] **Automatischer Idle-EPG-Crawler:** Lädt fehlendes/veraltetes EPG langsam im Leerlauf nach (`ChannelManager.start_idle_epg_crawler()`) und pausiert automatisch bei Live-Streams, Aufnahmen, Suchlauf, App-Proxy oder SAT>IP.
-- [x] **SAT>IP-Server-Modus (`satip.py`):** SSDP `M-SEARCH` Responder (UDP `1900`), UPnP XML (`/satip/desc.xml`, `DVBS2-1`) und RTSP/RTP MPEG-TS (`PT=33`) auf Port `554` (Fallback `8554` ohne Root-Rechte; deaktivierbar per `--no-satip`).
-- [x] **Favoriten-Playlist, Bouquets & LCN:** `/playlist.m3u?fav=1` für Favoriten-Export in VLC/Kodi, Bouquet-Abruf (`0xF6/0x22+0x23` → `/api/bouquets`) und LCN-Setzen (`0xF6/0x37` → `/api/channels/lcn`).
-- [ ] **Transponder-Multiplexing am Dongle prüfen *(Hardware-Test nötig)*:** Mit physischem Dongle verifizieren, ob `0xF6/0x03` oder ein Full-TS-Modus mehrere Programme desselben Transponders gleichzeitig liefern kann.
+> **Aktueller Stand:** APIX-Protokoll (`0xF6`–`0xFB`), gebatchte AES-128-ECB-Entschlüsselung, Intel VA-API-Transcoding mit 0-ms-Codec-Cache, 5-seitige modulare Web-UI, Virtueller Dongle-Proxy (`8802/tcp`, `8800/udp`), SAT>IP-Server, Apple Safari HLS (`.m3u8`) inkl. AirPlay/iOS-Vollbild, PWA (`/sw.js`, PNG-Icons, `.mobileconfig` WebClip, `/clip` Mini-App), Idle-EPG-Crawler, Auto-Timer, Post-Processing, Prometheus `/metrics`, optionales Login sowie `setup.sh` & `update.sh` sind umgesetzt.
 
 ---
 
-## Phase 2 – Intelligente Aufnahmen & Medienarchiv
+## Priorität 1 – Größter Alltags- & Apple-Nutzen (Kurzfristig)
 
-- [x] **Suchwort- & Serien-Auto-Timer (`auto_timers.py`):** Regex-/Stichwort-Regeln in `auto_timers.json` mit Vor-/Nachlauf, Konflikt-/Duplikatschutz und automatischem Abgleich bei EPG-Updates (`/api/auto-timers*`).
-- [x] **Wiederkehrende Timer (`scheduler.py`):** Tägliche (`daily`) und wöchentliche (`weekly`) Timer-Wiederholung nach sauberem Aufnahmeabschluss inkl. UI-Auswahl auf `/recordings`.
-- [x] **Automatische Nachbearbeitung (`postprocess.py`):** Kodi/Jellyfin/Plex `.nfo`-Metadatendateien, optionale FFmpeg-`.jpg`-Thumbnails und optionales Auto-Remux nach `.mp4` über `/api/settings`.
-- [x] **Speicher-Quotas (`enforce_disk_quota`):** Konfigurierbare Mindest-Speicherreserve (`min_free_gb`) zum automatischen Aufräumen ältester Aufnahmen (schützt Timeshift & aktive Aufnahme).
-- [ ] **Visuelle EPG-Timeline & direkter NAS-Sync *(Optional)*:** Horizontale Mehrkanal-Zeitleiste im UI sowie automatischer SMB/NFS-Export nach Aufnahmeende.
-
----
-
-## Phase 3 – App-Proxy, Sicherheit & Home-Integration
-
-- [x] **Live-Steuerung für den Virtuellen Dongle-Proxy:** Proxy Start/Stopp (`POST /api/proxy/toggle`) und Client-Trennung (`POST /api/proxy/disconnect-client`) direkt im `/system`-Tab.
-- [x] **Web-Update-UI:** Git-Update-Prüfung (`GET /api/update/check`) und Start von `update.sh --yes` mit Aufnahmeschutz (`POST /api/update/run`) direkt im `/system`-Tab.
-- [x] **Optionales Login & PWA-Modus:** Passwort-/Token-Schutz (`auth.py`, standardmäßig deaktiviert; aktiv über `--password`, `WISI_UI_PASSWORD` oder `/recordings`-Einstellungen) plus `/manifest.webmanifest` & `icon.svg`.
-- [x] **Prometheus-Telemetrie (`GET /metrics`):** Metriken für Dongle, Lock/AGC/SNR, Streams, Aufnahmen, Proxy, SAT>IP, freien Speicher und Linux-CPU-Temperatur.
-- [ ] **Optionale MQTT-Status-Bridge:** Direkte MQTT-Publikation als Alternative zum Prometheus-Pull-Endpoint `/metrics`.
+- [x] **EPG-Detailbeschreibungen (`0xF6/0x35` & `0xF6/0x36`):** On-Demand-Abruf (`fetch_event_description()`), Cache & `GET /api/epg/detail` mit **Details**-Button in `/epg`.
+- [x] **Automatischer Idle-EPG-Crawler:** Lädt fehlendes/veraltetes EPG langsam im Leerlauf nach (`ChannelManager.start_idle_epg_crawler()`), pausiert bei Stream/Aufnahme/Scan/Proxy/SAT>IP.
+- [x] **SAT>IP-Server-Modus (`satip.py`):** SSDP `M-SEARCH` (UDP `1900`), UPnP XML (`/satip/desc.xml`, `DVBS2-1`) & RTSP/RTP MPEG-TS (`PT=33`) auf Port `554`/`8554` (`--no-satip`).
+- [x] **Favoriten-Playlist, Bouquets & LCN:** `/playlist.m3u?fav=1`, Bouquet-Abruf (`0xF6/0x22+0x23` → `/api/bouquets`) & LCN (`0xF6/0x37` → `/api/channels/lcn`).
+- [x] **Apple Safari HLS, AirPlay & iOS WebClip (`/clip`):** Live- & Aufnahme-HLS (`.m3u8` + Codec-Probe + 2s-IDR-Keyframes), Service Worker (`/sw.js`), `.mobileconfig` WebClips & Mini-App.
+- [x] **Lokales HTTPS (`wisi-tv.local` + lokale Root-CA):** Paralleler HTTPS-Listener (`:8443`, `certs.py`), automatische SAN-Zertifikate für alle LAN-IPs & `.local`, `avahi-daemon` im Setup, Root-CA-Download (`/wisi-local-ca.crt`) & kombiniertes iOS-`.mobileconfig?https=1` (`com.apple.security.root` + Vollbild-WebClip).
+- [ ] **Vollständiges XMLTV (`GET /xmltv.xml`):** Standardkonformer EPG-Export inkl. Detailbeschreibungen & `x-tvg-url`-Verknüpfung in `/playlist.m3u` für VLC, Kodi, TiviMate & Apple TV.
+- [ ] **Flash-Schutz für Mini-PCs (`/dev/shm` RAM-Disk):** Live-HLS-Segmente und optionaler Timeshift-Ringpuffer im Arbeitsspeicher statt Flash-/eMMC-Writes auf dem Wyse 3040.
+- [ ] **Safari-HLS-Feinschliff (Timeshift, fMP4, Multi-Audio & QR-Handover):** Längerer Rolling-HLS-Puffer für iPhone-Timeshift, fMP4/CMAF-Container (HEVC + Tonspurwahl), signierte AirPlay-Stream-Tokens bei aktiviertem Login und QR-Code-Übergabe auf `/clip`.
 
 ---
 
-## Phase 4 – Hardware-Forschung & Tiefenintegration *(Physische Hardware erforderlich)*
+## Priorität 2 – TV-Standard, Aufnahmen & Alltagskomfort (Mittelfristig)
 
-- [ ] **CI+ / SAC Pay-TV Live-Validierung:** Abschluss des 3-stufigen Diffie-Hellman-/SAC-Handshakes (`core/sac.py`, `0xFA/0x01..0x03`, Seed `LukeRanDolphCI+1`) gegen ein physisches Pay-TV-Modul zur dynamischen `CCK`-Schlüsselübergabe.
-- [ ] **Direkter USB-C-Host-Betrieb:** Evaluieren einer direkten USB-C-Datenanbindung des WISI OR S2D am Mini-PC (geringere Latenz, kein Ethernet-Port am Dongle nötig).
-- [ ] **SPI-Flash-Firmware-Analyse:** Hardware-Readout des 8-MB-SPI-Flashs (CH341A SOIC-8 Clip, siehe [`research/docs/firmware_extraction_methods.md`](research/docs/firmware_extraction_methods.md)) zur Dokumentation versteckter ALi-SoC-Funktionen (z. B. unverschlüsselter Raw-TS-Modus oder Full-Mux-Dump).
+- [x] **Suchwort- & Serien-Auto-Timer (`auto_timers.py`):** Regex-/Stichwort-Regeln (`auto_timers.json`) mit Vor-/Nachlauf, Konflikt-/Duplikatschutz & Auto-Scan bei EPG-Update.
+- [x] **Wiederkehrende Timer (`scheduler.py`):** Tägliche (`daily`) und wöchentliche (`weekly`) Timer-Wiederholung nach Aufnahmeabschluss.
+- [x] **Automatische Nachbearbeitung (`postprocess.py`):** Kodi/Jellyfin/Plex `.nfo`-Metadaten, FFmpeg-`.jpg`-Thumbnails, optionales Auto-`.mp4`-Remux & Speicher-Quotas (`enforce_disk_quota`).
+- [ ] **SAT>IP Standard-Port `554` ohne Root & `pids=`-Filter:** `AmbientCapabilities=CAP_NET_BIND_SERVICE` in `setup/lib/service.sh`, dynamische `pids=`/`addpids=`/`delpids=`-Unterstützung und Interop-Tests mit TVHeadend/Kodi.
+- [ ] **Visuelle EPG-Timeline, Konflikt-Vorschläge & Mediathek-UI:** Horizontale Mehrkanal-Zeitleiste, Ausweichvorschlag (Nachtwiederholung) bei Single-Tuner-Konflikt, Thumbnail-Galerie & verlustfreier Anfang/Ende-Schnitt auf `/recordings` sowie optionaler NAS-Export (SMB/NFS).
+- [ ] **Tuner-Prioritäten & Benachrichtigungen:** Konfigurierbare Vorrang-Matrix (*Timer / Web-UI / App-Proxy / SAT>IP*), Webhooks (`ntfy.sh` / Telegram / Home Assistant) und optionale MQTT-Bridge.
 
 ---
 
-*Ideen oder Messwerte aus neuen Mitschnitten können jederzeit über [`research/docs/`](research/docs/) dokumentiert und über das modulare Plugin-/Backend-Design ergänzt werden.*
+## Priorität 3 – Betriebssicherheit, App-Proxy & Infrastruktur
+
+- [x] **Live-Steuerung für den Virtuellen Dongle-Proxy:** Proxy Ein/Aus & Client-Trennung im `/system`-Tab.
+- [x] **Web-Update-UI & Optionales Login:** Git-Update-Prüfung, Start von `update.sh --yes` mit Aufnahmeschutz sowie optionaler Passwort-/Token-Schutz (`--password`, `WISI_UI_PASSWORD`).
+- [x] **Prometheus-Telemetrie (`GET /metrics`):** Export von Dongle-, Signal-, Stream-, Aufnahme-, Proxy-, SAT>IP-, Disk- und Temperatur-Werten.
+- [ ] **1-Klick-Diagnosepaket, GitHub Actions CI & Container/`.deb`:** Anonymisiertes `GET /api/diagnostics.zip`, automatische CI-Checks (`unittest`, `mypy`, `ruff`, `shellcheck`) sowie optionales Docker-Image mit `/dev/dri` VA-API-Passthrough.
+
+---
+
+## Priorität 4 – Hardware-Forschung *(Physische Hardware erforderlich)*
+
+- [ ] **Transponder-Multiplexing prüfen:** Verifizieren, ob `0xF6/0x03` oder ein Full-TS-Modus mehrere Programme desselben Transponders gleichzeitig liefern kann.
+- [ ] **CI+ / SAC Pay-TV Live-Validierung:** Abschluss des 3-stufigen DH-/SAC-Handshakes (`core/sac.py`, `0xFA/0x01..0x03`) gegen ein physisches Pay-TV-Modul.
+- [ ] **Direkter USB-C-Host-Betrieb & SPI-Flash-Firmware-Analyse:** USB-C-Datenanbindung am Mini-PC und `CH341A` SOIC-8-Readout ([`research/docs/firmware_extraction_methods.md`](research/docs/firmware_extraction_methods.md)).

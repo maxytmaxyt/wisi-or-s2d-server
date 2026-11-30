@@ -33,6 +33,7 @@ from .api_admin import (
     api_auto_timers_list,
     api_auto_timers_scan,
     api_bouquets,
+    api_ca_crt,
     api_channel_lcn,
     api_clip_manifest_webmanifest,
     api_clip_page,
@@ -41,6 +42,8 @@ from .api_admin import (
     api_hls_live_segment,
     api_hls_recording_playlist,
     api_hls_recording_segment,
+    api_https_regenerate,
+    api_https_status,
     api_login_page,
     api_manifest_webmanifest,
     api_metrics,
@@ -123,6 +126,7 @@ routes = [
     Route("/sw.js", endpoint=api_service_worker_js, methods=["GET"]),
     Route("/apple-touch-icon.png", endpoint=api_png_icon, methods=["GET"]),
     Route("/icon-{size}.png", endpoint=api_png_icon, methods=["GET"]),
+    Route("/wisi-local-ca.crt", endpoint=api_ca_crt, methods=["GET"]),
     Route("/wisi-s2d.mobileconfig", endpoint=api_mobileconfig, methods=["GET"]),
     Route("/.well-known/apple-app-site-association", endpoint=api_aasa, methods=["GET"]),
     Route("/metrics", endpoint=api_metrics, methods=["GET"]),
@@ -149,6 +153,8 @@ routes = [
     Route("/api/proxy/toggle", endpoint=api_proxy_toggle, methods=["POST"]),
     Route("/api/proxy/disconnect-client", endpoint=api_proxy_disconnect_client, methods=["POST"]),
     Route("/api/satip/status", endpoint=api_satip_status, methods=["GET"]),
+    Route("/api/https/status", endpoint=api_https_status, methods=["GET"]),
+    Route("/api/https/regenerate", endpoint=api_https_regenerate, methods=["POST"]),
     Route("/api/update/check", endpoint=api_update_check, methods=["GET"]),
     Route("/api/update/run", endpoint=api_update_run, methods=["POST"]),
     Route("/api/auth/status", endpoint=api_auth_status, methods=["GET"]),
@@ -246,10 +252,15 @@ def run_ui(
     dongle_proxy: bool = True,
     satip: bool = True,
     password: str | None = None,
+    https_port: int = 8443,
+    https_enabled: bool = True,
 ) -> None:
     """Startet den Webserver und öffnet optional die Benutzeroberfläche im Browser."""
     import os
+    import socket
     import uvicorn
+
+    from .certs import ensure_server_cert
 
     if password:
         os.environ["WISI_UI_PASSWORD"] = password
@@ -265,11 +276,31 @@ def run_ui(
     if satip and manager.settings_mgr.settings.satip_enabled:
         satip_started = manager.start_satip(bind_host=host, http_port=port)
 
+    cert_bundle = None
+    if https_enabled and https_port > 0:
+        test_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            test_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            test_sock.bind((host, https_port))
+            test_sock.close()
+            extra = [host] if host not in ("0.0.0.0", "") else None
+            cert_bundle = ensure_server_cert(extra_hosts=extra)
+            manager.https_enabled = True
+            manager.https_port = https_port
+        except Exception as exc:
+            test_sock.close()
+            log.warning("HTTPS-Listener (:%d) nicht gestartet: %s", https_port, exc)
+            manager.https_enabled = False
+            manager.https_port = 0
+
     display_host = "localhost" if host in ("0.0.0.0", "") else host
     url = f"http://{display_host}:{port}"
     print("\n" + "=" * 64)
     print("  WISI OR S2D – DVB-over-IP Web Control Center")
-    print(f"  Lokale URL:        {url}")
+    print(f"  Lokale URL (HTTP): {url}")
+    if cert_bundle is not None:
+        mdns = f"{socket.gethostname().lower()}.local"
+        print(f"  Lokales HTTPS:     https://{display_host}:{https_port} (https://{mdns}:{https_port})")
     print(f"  Netzwerk-Bind:     http://{host}:{port}")
     print(f"  Dongle Standard-IP: {manager.ip}")
     if proxy_started:
@@ -298,8 +329,34 @@ def run_ui(
         def handle_exit(self, sig: int, frame: FrameType | None) -> None:
             if not self.should_exit:
                 _shutdown_event.set()
+                if https_server is not None:
+                    https_server.should_exit = True
                 threading.Thread(target=manager.stop_stream, daemon=True).start()
             super().handle_exit(sig, frame)
+
+    https_server: uvicorn.Server | None = None
+    if cert_bundle is not None:
+        ssl_cfg = uvicorn.Config(
+            app,
+            host=host,
+            port=https_port,
+            ssl_keyfile=str(cert_bundle.server_key_path),
+            ssl_certfile=str(cert_bundle.server_cert_path),
+            log_level="warning",
+            timeout_graceful_shutdown=3,
+        )
+        https_server = uvicorn.Server(ssl_cfg)
+
+        def _serve_https() -> None:
+            try:
+                assert https_server is not None
+                https_server.run()
+            except (SystemExit, OSError) as exc:
+                log.warning("HTTPS-Listener beendet (%s)", exc)
+                manager.https_enabled = False
+                manager.https_port = 0
+
+        threading.Thread(target=_serve_https, name="wisi-https", daemon=True).start()
 
     config = uvicorn.Config(
         app,

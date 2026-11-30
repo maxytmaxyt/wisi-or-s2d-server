@@ -41,6 +41,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="SAT>IP-Server (SSDP + RTSP/RTP) beim Start deaktivieren",
     )
     parser.add_argument(
+        "--https-port",
+        type=int,
+        default=8443,
+        help="Lokaler HTTPS-Port neben HTTP (Standard: 8443)",
+    )
+    parser.add_argument(
+        "--no-https",
+        action="store_true",
+        help="Parallelen lokalen HTTPS-Server deaktivieren",
+    )
+    parser.add_argument(
         "--password",
         default=None,
         help="Optionales UI-Passwort für Zugriff außerhalb des geschützten LANs",
@@ -51,7 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["WISI_UI_PASSWORD"] = str(args.password)
 
     try:
-        if args.no_satip:
+        if args.no_satip or args.no_https or args.https_port != 8443:
             run_ui(
                 host=args.host,
                 port=args.port,
@@ -59,7 +70,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 open_browser=not args.no_browser,
                 auto_connect=args.auto_connect,
                 dongle_proxy=not args.no_dongle_proxy,
-                satip=False,
+                satip=not args.no_satip,
+                https_port=args.https_port,
+                https_enabled=not args.no_https,
             )
         else:
             run_ui(

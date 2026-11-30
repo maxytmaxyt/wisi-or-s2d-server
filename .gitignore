@@ -27,4 +27,6 @@ Thumbs.db
 *.ts
 *.pcap.extracted/
 ffmpeg.exe
+recordings/certs/
+
 

@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .auth import COOKIE_NAME, check_credentials, is_auth_enabled, render_login_page, sign_session_cookie
+from .certs import ensure_server_cert, get_ca_der_bytes, get_ca_pem_bytes, get_cert_info
 from .pwa import (
     render_aasa_json,
     render_clip_page,
@@ -291,11 +292,41 @@ async def api_png_icon(request: Request) -> Response:
     )
 
 
+async def api_ca_crt(request: Request) -> Response:
+    pem = await asyncio.to_thread(get_ca_pem_bytes)
+    return Response(
+        pem,
+        media_type="application/x-x509-ca-cert",
+        headers={"Content-Disposition": 'attachment; filename="wisi-local-ca.crt"'},
+    )
+
+
+async def api_https_status(request: Request) -> JSONResponse:
+    info = await asyncio.to_thread(get_cert_info)
+    return JSONResponse({"success": True, "https": manager.get_https_status(), **info})
+
+
+async def api_https_regenerate(request: Request) -> JSONResponse:
+    host = request.url.hostname
+    extra = [host] if host else None
+    await asyncio.to_thread(ensure_server_cert, extra_hosts=extra, force=True)
+    info = await asyncio.to_thread(get_cert_info)
+    return JSONResponse({"success": True, "message": "TLS-Zertifikat für lokale IPs neu erzeugt", "https": manager.get_https_status(), **info})
+
+
 async def api_mobileconfig(request: Request) -> Response:
     is_clip = request.query_params.get("clip", "") in ("1", "true", "yes")
+    use_https = request.query_params.get("https", "") in ("1", "true", "yes")
     target = "/clip" if is_clip else "/"
     label = "WISI S2D Clip" if is_clip else "WISI OR S2D"
-    data = render_mobileconfig(str(request.base_url), target_path=target, label=label)
+    base_url = str(request.base_url)
+    ca_der: bytes | None = None
+    if use_https:
+        host = request.url.hostname or "wisi-tv.local"
+        https_port = manager.https_port or 8443
+        base_url = f"https://{host}:{https_port}"
+        ca_der = await asyncio.to_thread(get_ca_der_bytes)
+    data = render_mobileconfig(base_url, target_path=target, label=label, ca_der_bytes=ca_der)
     fname = "wisi-s2d-clip.mobileconfig" if is_clip else "wisi-s2d.mobileconfig"
     return Response(
         data,

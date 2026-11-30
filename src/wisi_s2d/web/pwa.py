@@ -24,6 +24,7 @@ _UUID_PROFILE = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-webclip-profile"
 _UUID_CLIP = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-webclip-payload"))
 _UUID_MINI_PROFILE = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-miniclip-profile"))
 _UUID_MINI_CLIP = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-miniclip-payload"))
+_UUID_ROOT_CA = str(uuid.uuid5(uuid.NAMESPACE_DNS, "wisi-or-s2d-local-root-ca"))
 
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
@@ -151,8 +152,13 @@ self.addEventListener('fetch', (event) => {
 """
 
 
-def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WISI OR S2D") -> bytes:
-    """Erstellt ein iOS/iPadOS .mobileconfig WebClip-Profil (Vollbild + eigenständige UUID)."""
+def render_mobileconfig(
+    base_url: str,
+    target_path: str = "/",
+    label: str = "WISI OR S2D",
+    ca_der_bytes: bytes | None = None,
+) -> bytes:
+    """Erstellt ein iOS/iPadOS .mobileconfig WebClip-Profil (optional inkl. Root-CA)."""
     clean_base = base_url.rstrip("/")
     clean_path = target_path if target_path.startswith("/") else f"/{target_path}"
     full_url = f"{clean_base}{clean_path}"
@@ -164,13 +170,36 @@ def render_mobileconfig(base_url: str, target_path: str = "/", label: str = "WIS
     clip_uuid = _UUID_MINI_CLIP if is_mini else _UUID_CLIP
     kind_slug = "miniclip" if is_mini else "webclip"
 
+    ca_payload_xml = ""
+    if ca_der_bytes:
+        ca_b64 = base64.b64encode(ca_der_bytes).decode("ascii")
+        ca_payload_xml = f"""    <dict>
+      <key>PayloadCertificateFileName</key>
+      <string>wisi-local-ca.cer</string>
+      <key>PayloadContent</key>
+      <data>{ca_b64}</data>
+      <key>PayloadDescription</key>
+      <string>Lokale Root-CA für sicheres HTTPS im Heimnetz (Einstellungen → Info → Zertifikatsvertrauenseinstellungen aktivieren)</string>
+      <key>PayloadDisplayName</key>
+      <string>WISI OR S2D Local CA</string>
+      <key>PayloadIdentifier</key>
+      <string>de.wisi.s2d.rootca.{_UUID_ROOT_CA}</string>
+      <key>PayloadType</key>
+      <string>com.apple.security.root</string>
+      <key>PayloadUUID</key>
+      <string>{_UUID_ROOT_CA}</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+"""
+
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>PayloadContent</key>
   <array>
-    <dict>
+{ca_payload_xml}    <dict>
       <key>FullScreen</key>
       <true/>
       <key>Icon</key>

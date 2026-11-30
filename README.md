@@ -41,12 +41,12 @@ wisi --ui --no-satip             # SAT>IP-Server deaktivieren
 wisi --ui --password GEHEIM      # Optionales UI-Passwort aktivieren
 wisi --discover                  # Dongle im Netzwerk suchen
 wisi --channels                  # Kanalliste anzeigen
-python -m unittest discover -s tests -v   # 60 Unit- & Integrationstests
+python -m unittest discover -s tests -v   # 61 Unit- & Integrationstests
 ```
 
 - [`src/`](src/) – Python-Paket [`wisi_s2d`](src/wisi_s2d/) (`protocol/`, `core/`, `cli/`, `web/`, `tools/`)
 - [`setup/`](setup/) – Modulare Installations- & Netzwerk-Skripte (`setup.sh` → `setup/main.sh`)
 - [`scripts/`](scripts/) – Plattform-Helfer (Raspberry Pi, Windows, systemd-Unit, Dongle-Finder)
-- [`tests/`](tests/) – Test-Suite (60 Tests)
+- [`tests/`](tests/) – Test-Suite (61 Tests)
 - [`research/`](research/) – Reverse-Engineering-Dokumentation (`PROTOCOL.md`, `DETAILS.md`, `stream.md`, `apk_reverse_engineering.md`)
 - [`ROADMAP.md`](ROADMAP.md) – Umgesetzte & hardwareabhängige Meilensteine

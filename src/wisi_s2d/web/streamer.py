@@ -70,6 +70,14 @@ class DongleManager:
         self.hls_mgr = HlsManager(self)
         self.dongle_proxy: DongleProxyServer | None = None
         self.satip_server: SatIpServer | None = None
+        self.https_enabled: bool = False
+        self.https_port: int = 0
+
+    def get_https_status(self) -> dict[str, Any]:
+        return {
+            "enabled": self.https_enabled,
+            "port": self.https_port,
+        }
 
     def start_dongle_proxy(self, bind_host: str = "0.0.0.0") -> bool:
         """Startet den Virtuellen WISI-Dongle-Proxy (TCP 8802 / UDP 8800) für App-Clients."""

@@ -389,6 +389,72 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("apple-touch-icon", home_html)
         self.assertIn("pwa_install.js", home_html)
 
+    def test_local_https_ca_san_cert_tls_handshake_and_mobileconfig(self) -> None:
+        import ssl
+        from wisi_s2d.web import certs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert_dir = Path(tmp)
+            bundle = certs.ensure_server_cert(cert_dir=cert_dir, extra_hosts=["10.42.0.1", "custom.local"])
+            self.assertTrue(bundle.ca_cert_path.is_file())
+            self.assertTrue(bundle.server_cert_path.is_file())
+            self.assertIn("wisi-tv.local", bundle.dns_names)
+            self.assertIn("custom.local", bundle.dns_names)
+            self.assertIn("10.42.0.1", bundle.ip_addresses)
+
+            # Echter TLS-Handshake mit Verifikation über unsere lokale Root-CA
+            srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            srv_ctx.load_cert_chain(str(bundle.server_cert_path), str(bundle.server_key_path))
+            cli_ctx = ssl.create_default_context(cafile=str(bundle.ca_cert_path))
+
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            port = listener.getsockname()[1]
+
+            def _accept_once() -> None:
+                c, _ = listener.accept()
+                with srv_ctx.wrap_socket(c, server_side=True) as tls_c:
+                    _ = tls_c.recv(16)
+                    tls_c.sendall(b"OK-TLS")
+
+            t = threading.Thread(target=_accept_once, daemon=True)
+            t.start()
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=2.0) as raw_s:
+                    with cli_ctx.wrap_socket(raw_s, server_hostname="wisi-tv.local") as tls_s:
+                        tls_s.sendall(b"PING")
+                        self.assertEqual(tls_s.recv(16), b"OK-TLS")
+            finally:
+                listener.close()
+                t.join(timeout=1.0)
+
+            with (
+                patch.object(certs, "DEFAULT_CERT_DIR", cert_dir),
+                patch("wisi_s2d.web.api_admin.get_ca_der_bytes", lambda: certs.get_ca_der_bytes(cert_dir)),
+                patch("wisi_s2d.web.api_admin.get_ca_pem_bytes", lambda: certs.get_ca_pem_bytes(cert_dir)),
+                patch("wisi_s2d.web.api_admin.get_cert_info", lambda: certs.get_cert_info(cert_dir)),
+                patch("wisi_s2d.web.api_admin.ensure_server_cert", lambda **kw: certs.ensure_server_cert(cert_dir=cert_dir, **kw)),
+            ):
+                st_ca, hdrs_ca, raw_ca = _http_call("GET", "/wisi-local-ca.crt")
+                self.assertEqual(st_ca, 200)
+                self.assertIn("x-x509-ca-cert", hdrs_ca.get("content-type", ""))
+                self.assertIn(b"BEGIN CERTIFICATE", raw_ca)
+
+                st_hs, _, raw_hs = _http_call("GET", "/api/https/status")
+                self.assertEqual(st_hs, 200)
+                self.assertTrue(json.loads(raw_hs.decode())["ready"])
+
+                st_reg, _, raw_reg = _http_call("POST", "/api/https/regenerate")
+                self.assertEqual(st_reg, 200)
+                self.assertTrue(json.loads(raw_reg.decode())["success"])
+
+                st_mc, _, raw_mc = _http_call("GET", "/wisi-s2d.mobileconfig?https=1")
+                self.assertEqual(st_mc, 200)
+                self.assertIn(b"com.apple.security.root", raw_mc)
+                self.assertIn(b"wisi-local-ca.cer", raw_mc)
+                self.assertIn(b"https://127.0.0.1:8443/", raw_mc)
+
 
 if __name__ == "__main__":
     unittest.main()

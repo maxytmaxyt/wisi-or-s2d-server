@@ -57,16 +57,23 @@ EOF
     run_sudo systemctl enable wisi-server.service
     run_sudo systemctl restart wisi-server.service
 
+    if [ "$HAS_SYSTEMD" -eq 1 ] && systemctl list-unit-files | grep -q '^avahi-daemon\.service'; then
+        run_sudo systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+    fi
+
     sleep 2
-    local home_ip
+    local home_ip mdns_host
     home_ip="$(_detect_home_ip)"
+    mdns_host="$(hostname 2>/dev/null || echo 'wisi-tv').local"
 
     echo ""
     echo "===================================================================="
     echo "  Fertig! Der WISI OR S2D 24/7 Server läuft im Hintergrund."
     echo "===================================================================="
     echo "  Installationspfad:  $REPO_DIR"
-    echo "  Web-Dashboard:      http://${home_ip}:8888"
+    echo "  Web-Dashboard HTTP: http://${home_ip}:8888"
+    echo "  Web-Dashboard HTTPS:https://${mdns_host}:8443 (oder https://${home_ip}:8443)"
+    echo "  Root-CA / iOS-App:  http://${home_ip}:8888/wisi-s2d.mobileconfig?https=1"
     echo "  M3U-Senderliste:    http://${home_ip}:8888/playlist.m3u"
     if [ "${SKIP_NETWORK:-0}" -eq 0 ]; then
         echo "  Dongle-LAN-Subnetz: 10.42.0.1/24 (DHCP-Server aktiv auf ${LAN_IF:-LAN})"

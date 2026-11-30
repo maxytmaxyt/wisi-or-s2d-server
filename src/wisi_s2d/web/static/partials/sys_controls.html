@@ -10,8 +10,15 @@
       <a href="/satip/desc.xml" target="_blank" class="btn-link"><span class="btn-like secondary sm">SAT&gt;IP XML</span></a>
       <a href="/metrics" target="_blank" class="btn-link"><span class="btn-like secondary sm">/metrics</span></a>
       <button type="button" class="secondary sm" onclick="promptInstallApp()">App installieren</button>
-      <a href="/wisi-s2d.mobileconfig" class="btn-link"><span class="btn-like secondary sm">iOS WebClip</span></a>
+      <a href="/wisi-s2d.mobileconfig?https=1" class="btn-link"><span class="btn-like secondary sm">iOS HTTPS+App</span></a>
+      <a href="/wisi-s2d.mobileconfig?https=1&clip=1" class="btn-link"><span class="btn-like secondary sm">iOS Clip</span></a>
+      <a href="/wisi-local-ca.crt" class="btn-link"><span class="btn-like secondary sm">Root-CA (.crt)</span></a>
       <a href="/clip" target="_blank" class="btn-link"><span class="btn-like secondary sm">Mini-App (/clip)</span></a>
+    </div>
+    <div id="httpsStatusSummary" class="item-row-sub" style="margin-top:8px;">Lokales HTTPS: Prüfe Zertifikat…</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+      <button type="button" class="secondary sm" onclick="openHttpsPortal()">Zu HTTPS wechseln</button>
+      <button type="button" class="secondary sm" onclick="regenerateHttpsCert()">Zertifikat erneuern</button>
     </div>
   </div>
 

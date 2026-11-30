@@ -36,6 +36,7 @@ _PUBLIC_PATHS = {
     "/icon-192.png",
     "/icon-512.png",
     "/apple-touch-icon.png",
+    "/wisi-local-ca.crt",
     "/wisi-s2d.mobileconfig",
     "/.well-known/apple-app-site-association",
     "/satip/desc.xml",

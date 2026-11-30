@@ -17,6 +17,7 @@ _install_debian_packages() {
         iproute2
         curl
         ca-certificates
+        avahi-daemon
     )
 
     # Intel VA-API Hardware-Transkodierung nur auf x86-Systemen installieren
@@ -51,6 +52,7 @@ _install_fedora_packages() {
         iproute
         curl
         ca-certificates
+        avahi-daemon
     )
 
     if "$pkg_mgr" info ffmpeg >/dev/null 2>&1; then
@@ -84,6 +86,7 @@ _install_arch_packages() {
         iproute2
         curl
         ca-certificates
+        avahi-daemon
     )
 
     if [ "$OS_ARCH" = "x86_64" ]; then

@@ -60,4 +60,39 @@ async function triggerSelfUpdate() {
 
 window.addEventListener('DOMContentLoaded', () => {
   loadSatipAdminStatus();
+  loadHttpsAdminStatus();
 });
+
+async function loadHttpsAdminStatus() {
+  const el = document.getElementById('httpsStatusSummary');
+  if (!el) return;
+  try {
+    const res = await fetch('/api/https/status');
+    const d = await res.json();
+    const port = d.https?.port || 8443;
+    const active = d.https?.enabled;
+    const hosts = (d.dns_names || []).slice(0, 2).join(', ');
+    el.textContent = active
+      ? `HTTPS Aktiv (Port :${port}) · ${hosts} · CA gültig bis ${d.expires_at || '-'}`
+      : `HTTPS bereit (Port :${port}) · Root-CA Fingerprint: ${(d.ca_fingerprint_sha256 || '').slice(0, 23)}…`;
+  } catch (err) {
+    el.textContent = 'HTTPS Statusfehler: ' + err;
+  }
+}
+
+async function openHttpsPortal() {
+  try {
+    const d = await (await fetch('/api/https/status')).json();
+    const port = d.https?.port || 8443;
+    window.location.href = `https://${window.location.hostname}:${port}${window.location.pathname}`;
+  } catch (err) { showToast('HTTPS-Wechsel fehlgeschlagen: ' + err, 'error'); }
+}
+
+async function regenerateHttpsCert() {
+  try {
+    const res = await fetch('/api/https/regenerate', { method: 'POST' });
+    const d = await res.json();
+    showToast(d.message || 'Zertifikat erneuert', d.success ? 'success' : 'error');
+    loadHttpsAdminStatus();
+  } catch (err) { showToast('Fehler: ' + err, 'error'); }
+}

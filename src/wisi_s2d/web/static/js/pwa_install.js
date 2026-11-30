@@ -34,8 +34,11 @@ async function promptInstallApp() {
     return;
   }
   if (isIosDevice()) {
-    if (confirm('iOS 26 Installation:\n• Safari Teilen → „Zum Home-Bildschirm“ („Als Web-App öffnen“ an), ODER\n• OK klicken → Profil (.mobileconfig) laden & binnen 8 Min. unter Einstellungen → Allgemein → VPN & Geräteverwaltung installieren?')) {
-      window.location.href = '/wisi-s2d.mobileconfig';
+    const httpsNote = window.location.protocol !== 'https:'
+      ? 'Hinweis: Für PWA/Service-Worker zuerst HTTPS-Profil inkl. Root-CA laden & unter Einstellungen → Info → Zertifikatsvertrauenseinstellungen aktivieren.\n\n'
+      : '';
+    if (confirm(httpsNote + 'iOS 26 Installation:\n• Safari Teilen → „Zum Home-Bildschirm“, ODER\n• OK klicken → iOS HTTPS + App-Profil (.mobileconfig) laden (binnen 8 Min. unter Einstellungen → Allgemein → VPN & Geräteverwaltung installieren)?')) {
+      window.location.href = '/wisi-s2d.mobileconfig?https=1';
     }
     return;
   }
