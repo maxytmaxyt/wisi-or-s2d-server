@@ -569,6 +569,89 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("image/svg+xml", hdrs_qr.get("content-type", ""))
         self.assertIn(b"<svg", raw_qr)
 
+    def test_audio_track_pmt_detection_live_epg_and_fast_tune(self) -> None:
+        from datetime import datetime, timedelta
+        import threading
+        from wisi_s2d.core import prepare as prepare_mod
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.core.ts_probe import TsAudioTrack, TsStreamInfo, _parse_pmt_codecs
+        from wisi_s2d.web.transcoder import start_ffmpeg_process
+
+        # PMT mit H.264-Video + 3 Tonspuren (deu MP2, eng AC3, deu AD MP2)
+        es_entries = (
+            bytes([0x1B, 0xE1, 0x01, 0xF0, 0x00])
+            + bytes([0x04, 0xE1, 0x02, 0xF0, 0x06, 0x0A, 0x04]) + b"deu\x00"
+            + bytes([0x06, 0xE1, 0x03, 0xF0, 0x09, 0x6A, 0x01, 0x00, 0x0A, 0x04]) + b"eng\x00"
+            + bytes([0x04, 0xE1, 0x04, 0xF0, 0x06, 0x0A, 0x04]) + b"deu\x03"
+        )
+        sec_len = 9 + len(es_entries) + 4
+        pmt_sec = bytes([0x02, 0xB0 | ((sec_len >> 8) & 0x0F), sec_len & 0xFF, 0x00, 0x65, 0xC1, 0x00, 0x00, 0xE1, 0x01, 0xF0, 0x00]) + es_entries + b"\x00\x00\x00\x00"
+        v_codec, a_codec, tracks = _parse_pmt_codecs(pmt_sec)
+        self.assertEqual(v_codec, "h264")
+        self.assertEqual(a_codec, "mp2")
+        self.assertEqual([t.display_label for t in tracks], ["Deutsch (MP2)", "Englisch (AC3)", "Deutsch (AD, MP2)"])
+
+        with patch("wisi_s2d.web.transcoder.subprocess.Popen") as popen_mock:
+            popen_mock.return_value.pid = 12345
+            start_ffmpeg_process("ffmpeg", mode="copy_aac", audio_idx=1)
+            cmd = popen_mock.call_args.args[0]
+            self.assertIn("0:a:1?", cmd)
+            self.assertIn("131072", cmd)
+
+        now_dt = datetime.now()
+        start_dt = now_dt - timedelta(minutes=5)
+        svc = ServiceEntry(pat_index=1, prog_idx=0x4011, service_id=17500, name="Comedy Test")
+        orig_epg = manager.ch_mgr.epg_data.get(17500)
+        orig_svc = manager.engine.active_service
+        orig_stats = dict(manager.engine.stream_stats)
+        orig_cache = manager.engine.codec_cache.get(0x4011)
+        try:
+            manager.ch_mgr.epg_data[17500] = [
+                {"event_id": 1, "title": "Futurama", "date": start_dt.strftime("%Y-%m-%d"), "time": start_dt.strftime("%H:%M"), "duration": "00:30"},
+            ]
+            manager.engine.active_service = svc
+            manager.engine.stream_stats["is_streaming"] = True
+            manager.engine.codec_cache[0x4011] = TsStreamInfo(
+                video_codec="h264", audio_codec="mp2", pmt_pid=256,
+                audio_tracks=(TsAudioTrack(0, 258, "mp2", "deu"), TsAudioTrack(1, 259, "ac3", "eng")),
+            )
+            st, _, raw = _http_call("GET", "/api/status")
+            self.assertEqual(st, 200)
+            payload = json.loads(raw.decode())
+            self.assertEqual(payload["streaming"]["epg_now"]["current_show"], "Futurama")
+            self.assertEqual(len(payload["streaming"]["audio_tracks"]), 2)
+            self.assertEqual(payload["streaming"]["audio_tracks"][0]["label"], "Deutsch (MP2)")
+        finally:
+            if orig_epg is None:
+                manager.ch_mgr.epg_data.pop(17500, None)
+            else:
+                manager.ch_mgr.epg_data[17500] = orig_epg
+            manager.engine.active_service = orig_svc
+            manager.engine.stream_stats.clear()
+            manager.engine.stream_stats.update(orig_stats)
+            if orig_cache is None:
+                manager.engine.codec_cache.pop(0x4011, None)
+            else:
+                manager.engine.codec_cache[0x4011] = orig_cache
+
+        calls: list[str] = []
+
+        def fake_send_recv(_sock, _cmd, _min_len, label=""):
+            calls.append(label)
+            if "prepare" in label:
+                return b"\xf6\x03\x01\x01"
+            if "signal" in label:
+                return b"\xf6\x02\x01\x31\x31" + b"\x00" * 12  # SNR/Stärke 49% (< 50%)
+            return b""
+
+        with (
+            patch("wisi_s2d.core.prepare.protocol.send_recv", side_effect=fake_send_recv),
+            patch("wisi_s2d.core.prepare.time.sleep") as sleep_mock,
+        ):
+            prepare_mod.prepare_channel(None, threading.RLock(), svc, fast=True)  # type: ignore[arg-type]
+        self.assertEqual(calls, ["0x03 prepare", "0x02 signal"])
+        sleep_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -165,25 +165,30 @@ def _lower_process_priority(proc: subprocess.Popen[bytes], niceness: int = 5) ->
 def start_ffmpeg_process(
     ffmpeg_path: str,
     mode: str = "transcode",
+    audio_idx: int = 0,
 ) -> subprocess.Popen[bytes]:
     """Startet FFmpeg im passenden Modus (`copy_aac`, `audio_aac`, `transcode`)."""
+    safe_audio = max(0, min(7, int(audio_idx)))
+    audio_map = f"0:a:{safe_audio}?"
     base = [
         ffmpeg_path,
         "-hide_banner",
         "-loglevel", "error",
-        "-fflags", "+nobuffer+flush_packets",
-        "-probesize", "524288",
-        "-analyzeduration", "1000000",
+        "-fflags", "+nobuffer+flush_packets+discardcorrupt",
+        "-probesize", "131072",
+        "-analyzeduration", "400000",
     ]
     if mode == "copy_aac":
         cmd = [
             *base,
             "-i", "pipe:0",
             "-map", "0:v:0",
-            "-map", "0:a:0?",
+            "-map", audio_map,
             "-c:v", "copy",
             "-c:a", "aac",
             "-b:a", "128k",
+            "-muxdelay", "0",
+            "-muxpreload", "0",
             "-f", "mpegts",
             "pipe:1",
         ]
@@ -192,9 +197,11 @@ def start_ffmpeg_process(
             *base,
             "-i", "pipe:0",
             "-vn",
-            "-map", "0:a:0?",
+            "-map", audio_map,
             "-c:a", "aac",
             "-b:a", "128k",
+            "-muxdelay", "0",
+            "-muxpreload", "0",
             "-f", "mpegts",
             "pipe:1",
         ]
@@ -212,12 +219,15 @@ def start_ffmpeg_process(
                 "-vaapi_device", vaapi_dev,
                 "-i", "pipe:0",
                 "-map", "0:v:0?",
-                "-map", "0:a:0?",
+                "-map", audio_map,
                 "-vf", vf,
                 "-c:v", "h264_vaapi",
+                "-g", "25",
                 "-qp", "23",
                 "-c:a", "aac",
                 "-b:a", "128k",
+                "-muxdelay", "0",
+                "-muxpreload", "0",
                 "-f", "mpegts",
                 "pipe:1",
             ]
@@ -228,15 +238,18 @@ def start_ffmpeg_process(
                 *base,
                 "-i", "pipe:0",
                 "-map", "0:v:0?",
-                "-map", "0:a:0?",
+                "-map", audio_map,
                 "-threads", ff_threads,
                 "-c:v", "libx264",
                 "-preset", "ultrafast",
                 "-tune", "zerolatency",
+                "-g", "25",
                 "-crf", "21",
                 "-pix_fmt", "yuv420p",
                 "-c:a", "aac",
                 "-b:a", "128k",
+                "-muxdelay", "0",
+                "-muxpreload", "0",
                 "-f", "mpegts",
                 "pipe:1",
             ]
@@ -260,9 +273,10 @@ async def _run_ffmpeg_stream(
     is_disconnected_fn,
     mode: str,
     initial_chunks: list[bytes],
+    audio_idx: int = 0,
 ) -> AsyncIterator[bytes]:
     """Speist initiale + laufende Chunks in FFmpeg und streamt die Ausgabe."""
-    proc = start_ffmpeg_process(ffmpeg_path, mode=mode)
+    proc = start_ffmpeg_process(ffmpeg_path, mode=mode, audio_idx=audio_idx)
     stop_event = threading.Event()
 
     def _feeder() -> None:
@@ -340,6 +354,7 @@ async def smart_stream_generator(
     service_id: int = 0,
     is_radio: bool = False,
     force_transcode: bool = False,
+    audio_idx: int = 0,
     on_pipeline: Callable[[str], None] | None = None,
     cached_info: TsStreamInfo | None = None,
     on_detected: Callable[[TsStreamInfo], None] | None = None,
@@ -352,12 +367,19 @@ async def smart_stream_generator(
       - Radio            -> Audio-Only AAC (oder Direct bei AAC)
       - MPEG-2 / HEVC    -> H.264 (VA-API / x264) + AAC
     """
+    safe_audio = max(0, min(7, int(audio_idx)))
     if force_transcode:
         vaapi_dev = find_vaapi_device(ffmpeg_path)
         if on_pipeline:
             on_pipeline("VA-API GPU" if vaapi_dev else "CPU x264")
+        ff_kwargs = {"audio_idx": safe_audio} if safe_audio > 0 else {}
         async for chunk in _run_ffmpeg_stream(
-            client_q, ffmpeg_path, is_disconnected_fn, mode="transcode", initial_chunks=[]
+            client_q,
+            ffmpeg_path,
+            is_disconnected_fn,
+            mode="transcode",
+            initial_chunks=[],
+            **ff_kwargs,
         ):
             yield chunk
         return
@@ -367,10 +389,10 @@ async def smart_stream_generator(
     detected: TsStreamInfo | None = cached_info
 
     if detected is None:
-        first_chunk_deadline = time.monotonic() + 3.0
+        first_chunk_deadline = time.monotonic() + 2.5
         probe_deadline: float | None = None
 
-        while len(probe_buf) < 393216:
+        while len(probe_buf) < 262144:
             now = time.monotonic()
             active_deadline = probe_deadline if probe_deadline is not None else first_chunk_deadline
             if now >= active_deadline:
@@ -378,14 +400,14 @@ async def smart_stream_generator(
             if await is_disconnected_fn():
                 return
             try:
-                chunk = await asyncio.to_thread(client_q.get, timeout=0.15)
+                chunk = await asyncio.to_thread(client_q.get, timeout=0.08)
             except queue.Empty:
                 continue
             if not chunk:
                 return
             if probe_deadline is None:
-                # Sobald der erste TS-Chunk eintrifft (nach prepare_channel), max. 0.8s auf PAT/PMT warten
-                probe_deadline = time.monotonic() + 0.8
+                # Sobald der erste TS-Chunk eintrifft, max. 0.45s auf PAT/PMT warten
+                probe_deadline = time.monotonic() + 0.45
             initial_chunks.append(chunk)
             probe_buf.extend(chunk)
             detected = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
@@ -396,14 +418,14 @@ async def smart_stream_generator(
 
     mode = "transcode"
     if is_radio or (detected and detected.video_codec is None and detected.audio_codec is not None):
-        if detected and detected.audio_codec == "aac":
+        if detected and detected.audio_codec == "aac" and safe_audio == 0:
             mode = "raw"
             label = "Direct (AAC)"
         else:
             mode = "audio_aac"
             label = "Radio AAC"
     elif detected and detected.video_codec == "h264":
-        if detected.audio_codec == "aac":
+        if detected.audio_codec == "aac" and safe_audio == 0:
             mode = "raw"
             label = "Direct (H.264+AAC)"
         else:
@@ -413,7 +435,7 @@ async def smart_stream_generator(
         vaapi_dev = find_vaapi_device(ffmpeg_path)
         label = "VA-API GPU" if vaapi_dev else "CPU x264"
 
-    log.info("Smart-Stream Pipeline gewählt: %s (mode=%s, detected=%s)", label, mode, detected)
+    log.info("Smart-Stream Pipeline gewählt: %s (mode=%s, audio=%d, detected=%s)", label, mode, safe_audio, detected)
     if on_pipeline:
         on_pipeline(label)
 
@@ -432,11 +454,13 @@ async def smart_stream_generator(
                 continue
         return
 
+    ff_kwargs = {"audio_idx": safe_audio} if safe_audio > 0 else {}
     async for chunk in _run_ffmpeg_stream(
         client_q,
         ffmpeg_path,
         is_disconnected_fn,
         mode=mode,
         initial_chunks=initial_chunks,
+        **ff_kwargs,
     ):
         yield chunk

@@ -64,7 +64,11 @@ def _build_ffmpeg_live_hls_cmd(
         "-loglevel",
         "warning",
         "-fflags",
-        "+genpts+discardcorrupt",
+        "+genpts+discardcorrupt+nobuffer",
+        "-probesize",
+        "131072",
+        "-analyzeduration",
+        "400000",
         "-f",
         "mpegts",
         "-i",
@@ -204,19 +208,19 @@ class _LiveHlsSession:
         probe_buf = bytearray()
         deadline = time.monotonic() + 2.5
         probe_deadline: float | None = None
-        while len(probe_buf) < 262144 and not self.stop_event.is_set():
+        while len(probe_buf) < 196608 and not self.stop_event.is_set():
             now = time.monotonic()
             limit = probe_deadline if probe_deadline is not None else deadline
             if now >= limit:
                 break
             try:
-                chunk = self.client_q.get(timeout=0.15)
+                chunk = self.client_q.get(timeout=0.08)
             except queue.Empty:
                 continue
             if not chunk:
                 break
             if probe_deadline is None:
-                probe_deadline = time.monotonic() + 0.8
+                probe_deadline = time.monotonic() + 0.45
             self._initial_chunks.append(chunk)
             probe_buf.extend(chunk)
             info = probe_ts_codecs(bytes(probe_buf), service_id=service_id)
@@ -310,7 +314,7 @@ class _LiveHlsSession:
                         return True
                 except OSError:
                     pass
-            time.sleep(0.15)
+            time.sleep(0.05)
         return self.playlist_path.is_file()
 
     def stop(self) -> None:

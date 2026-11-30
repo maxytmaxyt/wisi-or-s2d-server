@@ -78,8 +78,14 @@ async function pollStatus() {
     }
 
     if (typeof data.channels_count === 'number') _setTextCached('tabCountChannels', String(data.channels_count));
+    const liveShow = data.streaming?.epg_now?.current_show || '';
+    const dueChRefresh = (Date.now() - (_uiCache._lastChannelsAt || 0)) >= 60000;
+    const epgChanged = (_uiCache._epgCount !== undefined && data.epg_count > _uiCache._epgCount)
+      || (liveShow && _uiCache._activeShow && _uiCache._activeShow !== liveShow)
+      || dueChRefresh;
+    if (epgChanged && typeof loadChannels === 'function') { _uiCache._lastChannelsAt = Date.now(); loadChannels(); }
+    if (liveShow) _uiCache._activeShow = liveShow;
     if (typeof data.epg_count === 'number') {
-      if (_uiCache._epgCount !== undefined && data.epg_count > _uiCache._epgCount && typeof loadChannels === 'function') loadChannels();
       _uiCache._epgCount = data.epg_count;
       _setTextCached('tabCountEpg', String(data.epg_count));
     }

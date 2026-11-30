@@ -22,9 +22,10 @@ function buildStreamUrl(progIdx) {
     return `${window.location.origin}/api/hls/${progIdx}/index.m3u8?fmt=${fmt}&audio=${audio}${tokQ}`;
   }
   const base = `${window.location.origin}/api/stream/${progIdx}`;
+  const audioQ = audio !== '0' ? `audio=${encodeURIComponent(audio)}` : '';
   if (mode === 'raw') return `${base}?raw=1`;
-  if (mode === '1') return `${base}?transcode=1`;
-  return base;
+  if (mode === '1') return audioQ ? `${base}?transcode=1&${audioQ}` : `${base}?transcode=1`;
+  return audioQ ? `${base}?${audioQ}` : base;
 }
 
 async function playChannel(progIdx, name, fta) {
@@ -32,6 +33,7 @@ async function playChannel(progIdx, name, fta) {
   activeProgIdx = progIdx;
   activeChannelName = name;
   activeChannelFta = Boolean(fta);
+  if (prevIdx !== progIdx && typeof _resetAudioTracksUI === 'function') _resetAudioTracksUI();
 
   _setTextCached('playerChannelName', name);
   const ftaBadge = document.getElementById('playerFtaBadge');
@@ -39,11 +41,11 @@ async function playChannel(progIdx, name, fta) {
   _syncPlayerNowPlaying(currentChannels.find(c => c.prog_idx === progIdx));
   try { localStorage.setItem('wisi_last_prog_idx', String(progIdx)); } catch (e) {}
 
-  await ensureStreamToken();
   const videoEl = document.getElementById('videoElement');
   const mode = document.getElementById('streamModeSelect')?.value || 'auto';
-  const streamUrl = buildStreamUrl(progIdx);
   const useHls = mode === 'hls' || mode === 'hls_fmp4' || (mode === 'auto' && isAppleSafariBrowser(videoEl));
+  if (useHls) await ensureStreamToken();
+  const streamUrl = buildStreamUrl(progIdx);
   destroyMpegtsPlayer();
   if (videoEl) { videoEl.removeAttribute('src'); videoEl.load(); }
   setStandbyVisible(false);
@@ -56,6 +58,7 @@ async function playChannel(progIdx, name, fta) {
     if (pipeBadge) { pipeBadge.style.display = 'inline-block'; pipeBadge.textContent = mode === 'hls_fmp4' ? 'Safari fMP4' : 'Safari HLS'; }
     videoEl.src = streamUrl;
     videoEl.play().catch(() => {});
+    if (typeof pollStatus === 'function') setTimeout(() => pollStatus(), 900);
     showToast((mode === 'hls_fmp4' ? 'Safari fMP4' : 'Safari HLS') + ' gestartet: ' + name);
     return;
   }
@@ -67,7 +70,7 @@ async function playChannel(progIdx, name, fta) {
   if (typeof mpegts !== 'undefined' && mpegts.getFeatureList().mseLivePlayback) {
     player = mpegts.createPlayer(
       { type: 'mse', isLive: true, url: streamUrl },
-      { enableWorker: true, lazyLoad: false, enableStashBuffer: true, stashInitialSize: 256 * 1024, liveBufferLatencyChasing: false, autoCleanupSourceBuffer: false, autoCleanupMaxBackwardDuration: 7200, autoCleanupMinBackwardDuration: 3600 }
+      { enableWorker: true, lazyLoad: false, enableStashBuffer: true, stashInitialSize: 64 * 1024, liveBufferLatencyChasing: false, autoCleanupSourceBuffer: false, autoCleanupMaxBackwardDuration: 7200, autoCleanupMinBackwardDuration: 3600 }
     );
     player.on(mpegts.Events.ERROR, (type, detail, info) => {
       if (info && info.code === 409) { showToast('Geplante Timer-Aufnahme läuft auf einem anderen Kanal.', 'error'); return; }
@@ -86,6 +89,7 @@ async function playChannel(progIdx, name, fta) {
     videoEl.src = `${window.location.origin}/api/hls/${progIdx}/index.m3u8`;
     videoEl.play().catch(() => {});
   }
+  if (typeof pollStatus === 'function') setTimeout(() => pollStatus(), 900);
   showToast('Kanal gewählt: ' + name);
 }
 

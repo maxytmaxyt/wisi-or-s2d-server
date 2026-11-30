@@ -393,21 +393,23 @@ class ChannelManager:
             self._crawler_thread = None
 
     def ensure_epg_for_service_async(self, svc: ServiceEntry) -> None:
-        """Lädt EPG für einen einzelnen laufenden Sender im Hintergrund, falls fehlend oder veraltet."""
+        """Lädt EPG für einen einzelnen laufenden Sender verzögert im Hintergrund, falls fehlend oder veraltet."""
         if not self.manager.tcp_sock or svc.service_id <= 0:
             return
         cur, nxt, _, _ = self.get_current_and_next_epg(svc.service_id)
-        if cur is not None or nxt is not None:
-            return
-
         now = time.monotonic()
         with self._epg_lock:
             last_try = self._epg_attempted.get(svc.service_id, 0.0)
+            is_stale = last_try == 0.0 or (now - last_try) >= 900.0
+            if cur is not None and nxt is not None and not is_stale:
+                return
             if now - last_try < 120.0:
                 return
             self._epg_attempted[svc.service_id] = now
 
         def _fetch_one() -> None:
+            # Kurz warten, damit 0xF6/0x03 Tune & UDP-Start Vorrang beim TCP-Lock haben
+            time.sleep(1.2)
             sock = self.manager.tcp_sock
             if not sock:
                 return

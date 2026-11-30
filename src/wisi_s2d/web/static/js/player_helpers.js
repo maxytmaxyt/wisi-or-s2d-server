@@ -59,6 +59,30 @@ function setTimeshiftEnabled(en) {
   if (bar) { bar.classList.toggle('disabled-bar', !en); bar.classList.toggle('is-idle', !en); }
 }
 
+function _resetAudioTracksUI() {
+  const sel = document.getElementById('audioTrackSelect');
+  if (!sel) return;
+  if (typeof _uiCache !== 'undefined') _uiCache._audioTracksKey = '';
+  sel.innerHTML = '<option value="0">Ton: Auto</option>';
+  sel.value = '0';
+  sel.title = 'Tonspur wird erkannt…';
+}
+
+function _syncAudioTracksUI(tracks) {
+  const sel = document.getElementById('audioTrackSelect');
+  if (!sel || !Array.isArray(tracks) || tracks.length === 0) return;
+  const key = tracks.map(t => `${t.index}:${t.label}`).join('|');
+  if (typeof _uiCache !== 'undefined' && _uiCache._audioTracksKey === key) return;
+  if (typeof _uiCache !== 'undefined') _uiCache._audioTracksKey = key;
+  const prev = sel.value || '0';
+  sel.innerHTML = tracks.map(t => `<option value="${Number(t.index)}">Ton: ${escapeHtml(t.label)}</option>`).join('');
+  const hasPrev = tracks.some(t => String(t.index) === String(prev));
+  sel.value = hasPrev ? prev : '0';
+  sel.title = tracks.length > 1
+    ? `${tracks.length} Tonspuren verfügbar (z. B. Sprache / Originalton)`
+    : `Aktive Tonspur: ${tracks[0].label}`;
+}
+
 function destroyMpegtsPlayer() {
   if (_playerRetryTimer) { clearTimeout(_playerRetryTimer); _playerRetryTimer = null; }
   if (_stallTimer) { clearTimeout(_stallTimer); _stallTimer = null; }

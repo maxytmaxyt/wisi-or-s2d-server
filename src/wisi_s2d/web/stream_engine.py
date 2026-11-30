@@ -168,7 +168,7 @@ class StreamEngine:
                         pass
             if self.stream_thread:
                 if self.stream_thread.is_alive():
-                    self.stream_thread.join(timeout=3.0)
+                    self.stream_thread.join(timeout=1.5)
                 self.stream_thread = None
 
             self.active_service = None

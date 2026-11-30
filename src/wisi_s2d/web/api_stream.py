@@ -38,6 +38,33 @@ async def api_status(request: Request) -> JSONResponse:
     with manager.engine.stream_clients_lock:
         active_clients = len(manager.engine.stream_clients)
 
+    streaming_payload = dict(manager.stream_stats)
+    active_svc = manager.active_service
+    if streaming_payload.get("is_streaming") and active_svc is not None:
+        cur_ev, next_ev, progress_pct, remaining_min = manager.ch_mgr.get_current_and_next_epg(
+            active_svc.service_id
+        )
+        streaming_payload["epg_now"] = {
+            "prog_idx": active_svc.prog_idx,
+            "current_show": cur_ev.get("title", "") if cur_ev else "",
+            "current_time": f"{cur_ev.get('time', '')} ({cur_ev.get('duration', '')})" if cur_ev else "",
+            "next_show": next_ev.get("title", "") if next_ev else "",
+            "show_progress": progress_pct,
+            "show_remaining_min": remaining_min,
+        }
+        cached_codec = manager.engine.codec_cache.get(active_svc.prog_idx)
+        if cached_codec and cached_codec.audio_tracks:
+            streaming_payload["audio_tracks"] = [
+                {
+                    "index": t.index,
+                    "pid": t.pid,
+                    "codec": t.codec,
+                    "lang": t.language,
+                    "label": t.display_label,
+                }
+                for t in cached_codec.audio_tracks
+            ]
+
     return JSONResponse({
         "connected": manager.is_connected(),
         "ip": manager.ip,
@@ -56,7 +83,7 @@ async def api_status(request: Request) -> JSONResponse:
             "strength": manager.signal_strength,
             "quality": manager.signal_quality,
         },
-        "streaming": dict(manager.stream_stats),
+        "streaming": streaming_payload,
         "recording": {
             "active": manager.recording_active,
             "path": str(manager.recording_path.name) if manager.recording_path else "",
@@ -213,11 +240,17 @@ async def api_stream_video(request: Request) -> Response:
     ffmpeg_bin = find_ffmpeg()
     raw_param = request.query_params.get("raw", "0")
     transcode_param = request.query_params.get("transcode", "auto")
+    try:
+        audio_idx = max(0, min(7, int(request.query_params.get("audio", "0"))))
+    except (ValueError, TypeError):
+        audio_idx = 0
     svc = manager.active_service
     service_id = svc.service_id if svc else 0
     is_radio = svc.is_radio if svc else False
 
-    use_smart = bool(ffmpeg_bin and raw_param != "1" and transcode_param in ("auto", "1"))
+    use_smart = bool(
+        ffmpeg_bin and raw_param != "1" and (transcode_param in ("auto", "1") or audio_idx > 0)
+    )
 
     if use_smart and ffmpeg_bin:
         def _set_pipeline(label: str) -> None:
@@ -235,6 +268,7 @@ async def api_stream_video(request: Request) -> Response:
                     service_id=service_id,
                     is_radio=is_radio,
                     force_transcode=(transcode_param == "1"),
+                    audio_idx=audio_idx,
                     on_pipeline=_set_pipeline,
                     cached_info=manager.engine.codec_cache.get(prog_idx),
                     on_detected=_cache_detected,

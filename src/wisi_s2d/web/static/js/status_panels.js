@@ -50,6 +50,12 @@ function _updateStreamingMetrics(streaming) {
         pipeBadge.className = (pipe.includes('VA-API') || pipe.includes('Direct') || pipe.includes('Copy')) ? 'tag fta' : 'tag neutral';
       }
     }
+    if (streaming.epg_now && curIdx === streaming.epg_now.prog_idx && typeof _syncPlayerNowPlaying === 'function') {
+      _syncPlayerNowPlaying(streaming.epg_now);
+    }
+    if (streaming.audio_tracks && typeof _syncAudioTracksUI === 'function') {
+      _syncAudioTracksUI(streaming.audio_tracks);
+    }
   } else if (curIdx === null) {
     _setTextCached('metricBitrate', '0 KB/s');
     _setTextCached('metricBytes', '0.0 MB');

@@ -34,7 +34,7 @@ log = logging.getLogger("wisi.stream")
 
 UDP_BLOCK_SIZE: int = protocol.UDP_REQUEST_LEN + 64 + protocol.USBS_LEN  # 48205
 SIGNAL_INTVL: float = protocol.SIGNAL_INTVL
-UDP_PULL_INTVL: float = 0.5
+UDP_PULL_INTVL: float = 0.15
 
 
 def stream(
@@ -88,12 +88,12 @@ def stream(
     cur_quality = 0
     try:
         if get_last_prepared_prog_idx() != svc.prog_idx:
-            prepare_channel(tcp_sock, lock, svc)
+            prepare_channel(tcp_sock, lock, svc, fast=True)
 
         # UDP Socket-Init (0xF9/0x02) senden und 13-Byte USBS-Antwort abholen
         udp.sendto(protocol.cmd_udp_init(), (dongle_ip, protocol.UDP_PORT))
         log.debug("0xF9/0x02 UDP-Init gesendet")
-        udp.settimeout(0.2)
+        udp.settimeout(0.12)
         try:
             init_ack, _ = udp.recvfrom(65535)
             log.debug("0xF9/0x02 Ack empfangen (%dB)", len(init_ack))
