@@ -88,6 +88,8 @@ def _build_ffmpeg_live_hls_cmd(
                 "format=nv12,hwupload",
                 "-c:v",
                 "h264_vaapi",
+                "-g",
+                "50",
                 "-qp",
                 "23",
             ])
