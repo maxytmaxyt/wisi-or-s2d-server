@@ -19,7 +19,7 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "tv": {
         "title": "WISI OR S2D – Live TV",
         "css": (*_BASE_CSS, "player_video.css", "player.css", "timeshift.css", "channels.css"),
-        "js": (*_BASE_JS, "player_helpers.js", "player_core.js", "player_actions.js", "player_record.js", "player_timeshift.js", "player_events.js", "channels_render.js", "channels_list.js"),
+        "js": (*_BASE_JS, "player_helpers.js", "player_core.js", "player_actions.js", "player_handover.js", "player_record.js", "player_timeshift.js", "player_events.js", "channels_render.js", "channels_list.js"),
     },
     "epg": {
         "title": "WISI OR S2D – EPG",

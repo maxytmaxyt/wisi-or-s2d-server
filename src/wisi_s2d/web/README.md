@@ -13,8 +13,9 @@ Starlette-Backend für Web-Dashboard, Multi-Client-HTTP-Streaming, Aufnahmen, Ti
 | [`state.py`](state.py) | Gemeinsame `DongleManager`-Instanz & `STATIC_DIR` |
 | [`streamer.py`](streamer.py) | `DongleManager` – zentrale Steuerung, Signal-Monitor & 24/7-Auto-Reconnect |
 | [`stream_engine.py`](stream_engine.py) | `StreamEngine` – UDP-Verteilung, Codec-Cache & begrenzter Timeshift-Puffer (256 MB) |
-| [`hls.py`](hls.py) | `HlsManager` – Apple Safari / iOS HLS (`.m3u8` + `.ts`) Live- & Aufnahme-Streaming |
+| [`hls.py`](hls.py) | `HlsManager` – Apple Safari / iOS HLS (`.ts` & `fMP4`/HEVC, Multi-Audio, Timeshift-Puffer, `/dev/shm` RAM-Disk) |
 | [`pwa.py`](pwa.py) | PNG-Icons, Service Worker (`/sw.js`), `.mobileconfig` WebClip + CA, AASA & Mini-App (`/clip`) |
+| [`qr.py`](qr.py) | `render_qr_svg()` – Offline-QR-Code-SVG (ISO 18004) für Sender-Handover (`/api/qr`) |
 | [`certs.py`](certs.py) | Lokale ECDSA-Root-CA & automatische LAN-/`.local`-SAN-TLS-Zertifikate (`recordings/certs/`) |
 | [`transcoder.py`](transcoder.py) | `smart_stream_generator()` – PMT-basiertes Remuxing/VA-API-Deinterlacing + CPU-Fallback |
 | [`channels_mgr.py`](channels_mgr.py) | `ChannelManager` – Kanalliste, Live-/Idle-EPG-Crawler, Details (`0xF6/0x35+0x36`), Bouquets & Favoriten |
@@ -25,7 +26,7 @@ Starlette-Backend für Web-Dashboard, Multi-Client-HTTP-Streaming, Aufnahmen, Ti
 | [`auth.py`](auth.py) | `OptionalAuthMiddleware` – Optionaler Passwort-/Token-Schutz (standardmäßig deaktiviert) |
 | [`telemetry.py`](telemetry.py) | `render_prometheus_metrics()` – Prometheus Exposition (`GET /metrics`) |
 | [`scanner.py`](scanner.py) | `TunerScanner` – Transponder-Tuning & Hintergrund-Sendersuchlauf |
-| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` – M3U-Export (inkl. `?fav=1` Favoriten-Filter) |
+| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` & `generate_xmltv()` – M3U- (`x-tvg-url`, `?fav=1`) & XMLTV-Export |
 | [`log_buffer.py`](log_buffer.py) | `RingLogHandler` – In-Memory-Logpuffer für `/api/logs` |
 | [`api_stream.py`](api_stream.py) | REST: Status, Verbindung, Discovery, Info, Kanäle, EPG, Stream, Favoriten, Logs |
 | [`api_record.py`](api_record.py) | REST: Aufnahmen, Timer, Timeshift-Save, Tuner & Suchlauf |

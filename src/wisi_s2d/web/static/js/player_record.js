@@ -49,11 +49,12 @@ function playRecordedFile(filename) {
   const nowEl = document.getElementById('playerNowPlaying');
   if (nowEl) nowEl.textContent = 'Wiedergabe einer gespeicherten Aufnahme';
   const isMp4 = filename.toLowerCase().endsWith('.mp4');
+  const tokQ = typeof _cachedStreamToken === 'string' && _cachedStreamToken ? `?st=${encodeURIComponent(_cachedStreamToken)}` : '';
   const playUrl = isMp4
-    ? `${window.location.origin}/api/recordings/${encodeURIComponent(filename)}`
+    ? `${window.location.origin}/api/recordings/${encodeURIComponent(filename)}${tokQ}`
     : (isAppleSafariBrowser(vid)
-      ? `${window.location.origin}/api/recordings/hls/${encodeURIComponent(filename)}/index.m3u8`
-      : `${window.location.origin}/api/recordings/stream/${encodeURIComponent(filename)}`);
+      ? `${window.location.origin}/api/recordings/hls/${encodeURIComponent(filename)}/index.m3u8${tokQ}`
+      : `${window.location.origin}/api/recordings/stream/${encodeURIComponent(filename)}${tokQ}`);
   setStandbyVisible(false);
   setTimeshiftEnabled(false);
   vid.src = playUrl;

@@ -455,6 +455,120 @@ class RoadmapFeatureTests(unittest.TestCase):
                 self.assertIn(b"wisi-local-ca.cer", raw_mc)
                 self.assertIn(b"https://127.0.0.1:8443/", raw_mc)
 
+    def test_xmltv_export_and_m3u_x_tvg_url(self) -> None:
+        ch1 = Channel(101, 28106, 1, 11362, "H", 22000, 1, "Das Erste HD", True, "TV")
+        ch2 = Channel(102, 28006, 1, 11362, "H", 22000, 2, "ZDF HD", True, "TV")
+        manager.channels = [ch1, ch2]
+        manager.ch_mgr.favorites = {101}
+        future_start = time.time() + 3600
+        ev_date = time.strftime("%Y-%m-%d", time.localtime(future_start))
+        ev_time = time.strftime("%H:%M", time.localtime(future_start))
+        manager.ch_mgr.epg_data = {
+            28106: [{"event_id": 42, "title": "Tagesschau & Wetter", "date": ev_date, "time": ev_time, "duration": "00:15"}],
+            28006: [{"event_id": 99, "title": "heute", "date": ev_date, "time": ev_time, "duration": "00:20"}],
+        }
+        manager.ch_mgr._epg_desc_cache[(101, 42)] = "Aktuelle Nachrichten mit Stefan & Co."
+
+        st_m3u, _, raw_m3u = _http_call("GET", "/playlist.m3u")
+        self.assertEqual(st_m3u, 200)
+        self.assertIn('x-tvg-url="http://127.0.0.1:8888/xmltv.xml"', raw_m3u.decode())
+
+        st_xml, hdrs_xml, raw_xml = _http_call("GET", "/xmltv.xml")
+        self.assertEqual(st_xml, 200)
+        self.assertIn("application/xml", hdrs_xml.get("content-type", ""))
+        xml_txt = raw_xml.decode()
+        self.assertIn('<channel id="wisi.28106">', xml_txt)
+        self.assertIn("<title lang=\"de\">Tagesschau &amp; Wetter</title>", xml_txt)
+        self.assertIn("<desc lang=\"de\">Aktuelle Nachrichten mit Stefan &amp; Co.</desc>", xml_txt)
+        self.assertIn('<channel id="wisi.28006">', xml_txt)
+
+        st_fav, _, raw_fav = _http_call("GET", "/xmltv.xml?fav=1")
+        self.assertEqual(st_fav, 200)
+        self.assertIn("Das Erste HD", raw_fav.decode())
+        self.assertNotIn("ZDF HD", raw_fav.decode())
+
+    def test_ram_disk_flash_protection_preference(self) -> None:
+        from wisi_s2d.web import hls, stream_engine
+
+        fake_usage = type("U", (), {"free": 512 * 1024 * 1024})()
+        with tempfile.TemporaryDirectory() as fake_shm:
+            shm_path = Path(fake_shm)
+            with (
+                patch.object(hls.os, "name", "posix"),
+                patch.object(hls, "Path", side_effect=lambda p: shm_path if p == "/dev/shm" else Path(p)),
+                patch.object(hls.os, "access", return_value=True),
+                patch.object(hls.shutil, "disk_usage", return_value=fake_usage),
+            ):
+                root, using_ram = hls.select_hls_root("wisi_hls_test")
+                self.assertTrue(using_ram)
+                self.assertEqual(root, shm_path / "wisi_hls_test")
+
+            with (
+                patch.object(stream_engine.os, "name", "posix"),
+                patch.object(stream_engine, "Path", side_effect=lambda p: shm_path if p == "/dev/shm" else Path(p)),
+                patch.object(stream_engine.os, "access", return_value=True),
+                patch.object(stream_engine.shutil, "disk_usage", return_value=fake_usage),
+            ):
+                ts_path, ts_ram, ts_cap = stream_engine.select_timeshift_location()
+                self.assertTrue(ts_ram)
+                self.assertEqual(ts_path.parent, shm_path / "wisi_timeshift")
+                self.assertGreaterEqual(ts_cap, 64 * 1024 * 1024)
+
+        st, _, raw_st = _http_call("GET", "/api/status")
+        self.assertEqual(st, 200)
+        sys_info = json.loads(raw_st.decode())["system"]
+        self.assertIn("timeshift_in_ram", sys_info)
+        self.assertIn("hls_in_ram", sys_info)
+
+    def test_hls_fmp4_multi_audio_stream_tokens_and_qr_handover(self) -> None:
+        from wisi_s2d.web.hls import _build_ffmpeg_live_hls_cmd, rewrite_playlist_tokens
+        from wisi_s2d.web.qr import build_qr_matrix
+
+        cmd_fmp4 = _build_ffmpeg_live_hls_cmd(
+            "ffmpeg", Path("/tmp/hls"), video_codec="hevc", is_radio=False, segment_type="fmp4", audio_idx=2, list_size=150
+        )
+        self.assertIn("fmp4", cmd_fmp4)
+        self.assertIn("init.mp4", cmd_fmp4)
+        self.assertIn("hvc1", cmd_fmp4)
+        self.assertIn("0:a:2?", cmd_fmp4)
+        self.assertIn("150", cmd_fmp4)
+
+        rewritten = rewrite_playlist_tokens('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\nseg_00001.m4s\n', stream_token="abc.123")
+        self.assertIn('URI="init.mp4?st=abc.123"', rewritten)
+        self.assertIn("seg_00001.m4s?st=abc.123", rewritten)
+
+        os.environ["WISI_UI_PASSWORD"] = "secret123"
+        st_tok, _, raw_tok = _http_call("GET", "/api/auth/stream-token")
+        self.assertEqual(st_tok, 401)
+        login_st, login_hdrs, _ = _http_call(
+            "POST",
+            "/api/auth/login",
+            body=json.dumps({"password": "secret123"}).encode(),
+            headers=[(b"content-type", b"application/json")],
+        )
+        self.assertEqual(login_st, 200)
+        cookie_hdr = login_hdrs.get("set-cookie", "").split(";", 1)[0]
+        st_tok2, _, raw_tok2 = _http_call("GET", "/api/auth/stream-token", headers=[(b"cookie", cookie_hdr.encode())])
+        self.assertEqual(st_tok2, 200)
+        stoken = json.loads(raw_tok2.decode())["token"]
+        self.assertTrue(stoken)
+        with patch.object(manager.hls_mgr, "get_live_playlist", return_value=(True, f"#EXTM3U\nseg_00001.ts?st={stoken}\n")):
+            self.assertEqual(_http_call("GET", f"/api/hls/101/index.m3u8?st={stoken}")[0], 200)
+        # Stream-Token darf Admin-Einstellungen NICHT freischalten
+        self.assertEqual(_http_call("GET", f"/api/settings?st={stoken}")[0], 401)
+        os.environ.pop("WISI_UI_PASSWORD", None)
+
+        mat = build_qr_matrix("https://wisi-tv.local:8443/clip/101")
+        self.assertGreaterEqual(len(mat), 25)
+        self.assertEqual(len(mat), len(mat[0]))
+        self.assertTrue(mat[0][0] and mat[0][6] and mat[6][0] and mat[6][6])
+        self.assertTrue(mat[len(mat) - 8][8])
+
+        st_qr, hdrs_qr, raw_qr = _http_call("GET", "/api/qr?prog_idx=101")
+        self.assertEqual(st_qr, 200)
+        self.assertIn("image/svg+xml", hdrs_qr.get("content-type", ""))
+        self.assertIn(b"<svg", raw_qr)
+
 
 if __name__ == "__main__":
     unittest.main()

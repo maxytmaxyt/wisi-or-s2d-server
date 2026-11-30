@@ -1,10 +1,11 @@
 """
-hls.py – Native Apple HLS (.m3u8 + .ts) Engine für Safari, iOS, iPadOS & AirPlay
-==================================================================================
+hls.py – Native Apple HLS (.m3u8 + .ts / fMP4) Engine für Safari, iOS, iPadOS & AirPlay
+=========================================================================================
 Safari (insbesondere auf iPhone/iPad) unterstützt kein Live-MSE mit rohem MPEG-TS.
-Dieses Modul erzeugt mit FFmpeg standardkonforme H.264 + AAC HLS-Segmente für
+Dieses Modul erzeugt mit FFmpeg standardkonforme H.264/HEVC + AAC HLS-Segmente für
 Live-Kanäle (`/api/hls/{prog_idx}/index.m3u8`) und `.ts`-Aufnahmen
-(`/api/recordings/hls/{filename}/index.m3u8`), inklusive automatischem Idle-Cleanup.
+(`/api/recordings/hls/{filename}/index.m3u8`), bevorzugt `/dev/shm` als RAM-Disk
+gegen Flash-/eMMC-Verschleiß und bietet Timeshift-Puffer, fMP4 & Tonspurwahl.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import logging
 import os
 from pathlib import Path
 import queue
+import re
 import shutil
 import subprocess
 import tempfile
@@ -28,7 +30,21 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("wisi.hls")
 
-_HLS_ROOT = Path(tempfile.gettempdir()) / "wisi_hls"
+
+def select_hls_root(subdir: str = "wisi_hls") -> tuple[Path, bool]:
+    """Bevorzugt unter Linux /dev/shm (RAM-Disk) für Live-HLS gegen eMMC-Verschleiß."""
+    if os.name != "nt":
+        shm = Path("/dev/shm")
+        if shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+            try:
+                if shutil.disk_usage(shm).free >= 160 * 1024 * 1024:
+                    return shm / subdir, True
+            except OSError:
+                pass
+    return Path(tempfile.gettempdir()) / subdir, False
+
+
+_HLS_ROOT, _HLS_USING_RAM = select_hls_root()
 
 
 def _build_ffmpeg_live_hls_cmd(
@@ -36,7 +52,12 @@ def _build_ffmpeg_live_hls_cmd(
     out_dir: Path,
     video_codec: str | None = None,
     is_radio: bool = False,
+    segment_type: str = "ts",
+    audio_idx: int = 0,
+    list_size: int = 120,
 ) -> list[str]:
+    fmt = "fmp4" if segment_type == "fmp4" else "ts"
+    safe_audio = max(0, min(7, int(audio_idx)))
     cmd = [
         ffmpeg_bin,
         "-hide_banner",
@@ -50,11 +71,15 @@ def _build_ffmpeg_live_hls_cmd(
         "pipe:0",
     ]
     if is_radio:
-        cmd.extend(["-vn", "-c:a", "aac", "-b:a", "128k", "-ac", "2"])
-    elif video_codec == "h264":
-        cmd.extend(["-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ac", "2"])
+        cmd.extend(["-map", f"0:a:{safe_audio}?", "-vn", "-c:a", "aac", "-b:a", "128k", "-ac", "2"])
+    elif video_codec == "h264" or (video_codec == "hevc" and fmt == "fmp4"):
+        cmd.extend(["-map", "0:v:0?", "-map", f"0:a:{safe_audio}?", "-c:v", "copy"])
+        if video_codec == "hevc":
+            cmd.extend(["-tag:v", "hvc1"])
+        cmd.extend(["-c:a", "aac", "-b:a", "128k", "-ac", "2"])
     else:
         vaapi_dev = find_vaapi_device(ffmpeg_bin)
+        cmd.extend(["-map", "0:v:0?", "-map", f"0:a:{safe_audio}?"])
         if vaapi_dev:
             cmd.extend([
                 "-vaapi_device",
@@ -91,27 +116,77 @@ def _build_ffmpeg_live_hls_cmd(
             ])
         cmd.extend(["-c:a", "aac", "-b:a", "128k", "-ac", "2"])
 
-    cmd.extend([
-        "-f",
-        "hls",
-        "-hls_time",
-        "2",
-        "-hls_list_size",
-        "6",
-        "-hls_flags",
-        "delete_segments+append_list+omit_endlist+independent_segments",
-        "-hls_segment_filename",
-        str(out_dir / "seg_%05d.ts"),
-        str(out_dir / "index.m3u8"),
-    ])
+    if fmt == "fmp4":
+        cmd.extend([
+            "-f",
+            "hls",
+            "-hls_time",
+            "2",
+            "-hls_list_size",
+            str(max(6, list_size)),
+            "-hls_segment_type",
+            "fmp4",
+            "-hls_fmp4_init_filename",
+            "init.mp4",
+            "-hls_flags",
+            "delete_segments+append_list+omit_endlist+independent_segments",
+            "-hls_segment_filename",
+            str(out_dir / "seg_%05d.m4s"),
+            str(out_dir / "index.m3u8"),
+        ])
+    else:
+        cmd.extend([
+            "-f",
+            "hls",
+            "-hls_time",
+            "2",
+            "-hls_list_size",
+            str(max(6, list_size)),
+            "-hls_flags",
+            "delete_segments+append_list+omit_endlist+independent_segments",
+            "-hls_segment_filename",
+            str(out_dir / "seg_%05d.ts"),
+            str(out_dir / "index.m3u8"),
+        ])
     return cmd
 
 
+def rewrite_playlist_tokens(m3u8_text: str, stream_token: str = "") -> str:
+    """Fügt optional signierten Stream-Token (?st=...) für AirPlay-Client-Segmente an."""
+    if not stream_token:
+        return m3u8_text
+    tok_q = f"st={stream_token}"
+    m3u8_text = re.sub(
+        r'URI="([^"]+)"',
+        lambda m: f'URI="{m.group(1)}?{tok_q}"' if "?" not in m.group(1) else m.group(0),
+        m3u8_text,
+    )
+    out_lines: list[str] = []
+    for line in m3u8_text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "?" not in stripped:
+            out_lines.append(f"{stripped}?{tok_q}")
+        else:
+            out_lines.append(line)
+    return "\n".join(out_lines) + ("\n" if m3u8_text.endswith("\n") else "")
+
+
 class _LiveHlsSession:
-    def __init__(self, manager: DongleManager, prog_idx: int, ffmpeg_bin: str) -> None:
+    def __init__(
+        self,
+        manager: DongleManager,
+        prog_idx: int,
+        ffmpeg_bin: str,
+        segment_type: str = "ts",
+        audio_idx: int = 0,
+        list_size: int = 120,
+    ) -> None:
         self.manager = manager
         self.prog_idx = prog_idx
         self.ffmpeg_bin = ffmpeg_bin
+        self.segment_type = "fmp4" if segment_type == "fmp4" else "ts"
+        self.audio_idx = max(0, int(audio_idx))
+        self.list_size = list_size
         self.out_dir = _HLS_ROOT / f"live_{prog_idx}_{os.getpid()}"
         self.playlist_path = self.out_dir / "index.m3u8"
         self.stop_event = threading.Event()
@@ -162,7 +237,13 @@ class _LiveHlsSession:
             video_codec = self._probe_initial_codec(service_id)
 
         cmd = _build_ffmpeg_live_hls_cmd(
-            self.ffmpeg_bin, self.out_dir, video_codec=video_codec, is_radio=is_radio
+            self.ffmpeg_bin,
+            self.out_dir,
+            video_codec=video_codec,
+            is_radio=is_radio,
+            segment_type=self.segment_type,
+            audio_idx=self.audio_idx,
+            list_size=self.list_size,
         )
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         try:
@@ -216,13 +297,14 @@ class _LiveHlsSession:
 
     def wait_ready(self, timeout: float = 8.0) -> bool:
         deadline = time.monotonic() + timeout
+        ext = ".m4s" if self.segment_type == "fmp4" else ".ts"
         while time.monotonic() < deadline and not self.stop_event.is_set():
             if self.proc is not None and self.proc.poll() is not None:
                 return False
             if self.playlist_path.is_file():
                 try:
                     txt = self.playlist_path.read_text(encoding="utf-8", errors="ignore")
-                    if ".ts" in txt:
+                    if ext in txt:
                         return True
                 except OSError:
                     pass
@@ -250,11 +332,12 @@ class _LiveHlsSession:
 
 
 class HlsManager:
-    """Verwaltet Live-HLS- und Aufnahme-HLS-Sessions für Safari/iOS."""
+    """Verwaltet Live-HLS- (RAM-Disk-bevorzugt) und Aufnahme-HLS-Sessions für Safari/iOS."""
 
     def __init__(self, manager: DongleManager, idle_timeout_sec: float = 25.0) -> None:
         self.manager = manager
         self.idle_timeout_sec = idle_timeout_sec
+        self.using_ram = _HLS_USING_RAM
         self._lock = threading.Lock()
         self._live_session: _LiveHlsSession | None = None
         self._rec_procs: dict[str, tuple[Path, subprocess.Popen[bytes], float]] = {}
@@ -296,7 +379,13 @@ class HlsManager:
                 pass
         shutil.rmtree(out_dir, ignore_errors=True)
 
-    def get_live_playlist(self, prog_idx: int) -> tuple[bool, str]:
+    def get_live_playlist(
+        self,
+        prog_idx: int,
+        segment_type: str = "ts",
+        audio_idx: int = 0,
+        stream_token: str = "",
+    ) -> tuple[bool, str]:
         """Startet ggf. Live-Stream + FFmpeg-HLS-Segmenter und liefert den m3u8-Text."""
         ffmpeg_bin = find_ffmpeg()
         if not ffmpeg_bin:
@@ -311,17 +400,35 @@ class HlsManager:
             if not self.manager.start_stream(prog_idx):
                 return False, "Konnte Live-Stream nicht starten"
 
+        fmt = "fmp4" if segment_type == "fmp4" else "ts"
+        safe_audio = max(0, int(audio_idx))
         with self._lock:
             sess = self._live_session
-            old = sess if (sess is not None and sess.prog_idx != prog_idx) else None
+            mismatch = (
+                sess is not None
+                and (
+                    sess.prog_idx != prog_idx
+                    or sess.segment_type != fmt
+                    or sess.audio_idx != safe_audio
+                )
+            )
+            old = sess if mismatch else None
             if old is not None:
                 self._live_session = None
         if old is not None:
             old.stop()
 
+        list_size = 150 if self.using_ram else 60
         with self._lock:
             if self._live_session is None or self._live_session.stop_event.is_set():
-                new_sess = _LiveHlsSession(self.manager, prog_idx, ffmpeg_bin)
+                new_sess = _LiveHlsSession(
+                    self.manager,
+                    prog_idx,
+                    ffmpeg_bin,
+                    segment_type=fmt,
+                    audio_idx=safe_audio,
+                    list_size=list_size,
+                )
                 if not new_sess.start():
                     return False, "HLS-Segmenter konnte nicht gestartet werden"
                 self._live_session = new_sess
@@ -331,13 +438,14 @@ class HlsManager:
         if not active.wait_ready(timeout=8.0):
             return False, "HLS-Stream noch nicht bereit"
         try:
-            return True, active.playlist_path.read_text(encoding="utf-8", errors="ignore")
+            txt = active.playlist_path.read_text(encoding="utf-8", errors="ignore")
+            return True, rewrite_playlist_tokens(txt, stream_token=stream_token)
         except OSError as exc:
             return False, f"Playlist Lesefehler: {exc}"
 
     def get_live_segment(self, prog_idx: int, segment_name: str) -> Path | None:
         safe_seg = os.path.basename(segment_name)
-        if not safe_seg.endswith(".ts"):
+        if not (safe_seg.endswith(".ts") or safe_seg.endswith(".m4s") or safe_seg == "init.mp4"):
             return None
         with self._lock:
             sess = self._live_session
@@ -347,7 +455,7 @@ class HlsManager:
             seg_path = sess.out_dir / safe_seg
         return seg_path if seg_path.is_file() else None
 
-    def get_recording_hls_playlist(self, rec_path: Path) -> tuple[bool, str]:
+    def get_recording_hls_playlist(self, rec_path: Path, stream_token: str = "") -> tuple[bool, str]:
         """Erzeugt on-the-fly HLS-Segmente für eine .ts-Aufnahme (Safari Seeking!)."""
         ffmpeg_bin = find_ffmpeg()
         if not ffmpeg_bin or not rec_path.is_file():
@@ -410,9 +518,11 @@ class HlsManager:
             if m3u8.is_file():
                 txt = m3u8.read_text(encoding="utf-8", errors="ignore")
                 if ".ts" in txt:
-                    return True, txt
+                    return True, rewrite_playlist_tokens(txt, stream_token=stream_token)
             time.sleep(0.15)
-        return (True, m3u8.read_text(encoding="utf-8", errors="ignore")) if m3u8.is_file() else (False, "HLS noch nicht bereit")
+        if m3u8.is_file():
+            return True, rewrite_playlist_tokens(m3u8.read_text(encoding="utf-8", errors="ignore"), stream_token=stream_token)
+        return False, "HLS noch nicht bereit"
 
     def get_recording_hls_segment(self, rec_path: Path, segment_name: str) -> Path | None:
         safe_seg = os.path.basename(segment_name)

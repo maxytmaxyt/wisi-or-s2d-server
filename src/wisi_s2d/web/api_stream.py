@@ -18,6 +18,7 @@ from ..core.models import Channel
 from ..protocol import protocol
 from ..tools.pcap_parser import analyze as pcap_analyze
 from .log_buffer import ring_handler
+from .playlist import generate_xmltv
 from .scheduler import RECORDINGS_DIR
 from .state import manager
 from .transcoder import find_ffmpeg, find_vaapi_device, smart_stream_generator
@@ -47,6 +48,8 @@ async def api_status(request: Request) -> JSONResponse:
             "vaapi_available": find_vaapi_device() is not None,
             "active_clients": active_clients,
             "timeshift_mb": round(manager.engine._timeshift_bytes / 1_048_576, 1),
+            "timeshift_in_ram": manager.engine.timeshift_in_ram,
+            "hls_in_ram": manager.hls_mgr.using_ram,
         },
         "signal": {
             "locked": manager.signal_locked,
@@ -322,6 +325,27 @@ async def api_playlist_m3u(request: Request) -> Response:
         m3u_text,
         media_type="application/x-mpegurl",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+async def api_xmltv(request: Request) -> Response:
+    """Generiert standardkonformes XMLTV-EPG (/xmltv.xml) für VLC, Kodi, TiviMate & Apple TV."""
+    only_fav = request.query_params.get("fav", "").lower() in ("1", "true", "yes")
+    with manager.ch_mgr._epg_lock:
+        desc_copy = dict(manager.ch_mgr._epg_desc_cache)
+    xml_text = await asyncio.to_thread(
+        generate_xmltv,
+        manager.channels,
+        manager.services,
+        manager.epg_data,
+        favorites=manager.ch_mgr.favorites,
+        only_favorites=only_fav,
+        desc_cache=desc_copy,
+    )
+    return Response(
+        xml_text,
+        media_type="application/xml; charset=utf-8",
+        headers={"Content-Disposition": 'inline; filename="wisi_epg.xml"'},
     )
 
 

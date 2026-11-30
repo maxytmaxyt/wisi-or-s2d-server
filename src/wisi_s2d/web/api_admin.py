@@ -13,7 +13,14 @@ import subprocess
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from .auth import COOKIE_NAME, check_credentials, is_auth_enabled, render_login_page, sign_session_cookie
+from .auth import (
+    COOKIE_NAME,
+    check_credentials,
+    is_auth_enabled,
+    render_login_page,
+    sign_session_cookie,
+    sign_stream_token,
+)
 from .certs import ensure_server_cert, get_ca_der_bytes, get_ca_pem_bytes, get_cert_info
 from .pwa import (
     render_aasa_json,
@@ -23,6 +30,7 @@ from .pwa import (
     render_png_icon,
     render_service_worker_js,
 )
+from .qr import render_qr_svg
 from .satip import build_satip_description_xml
 from .scheduler import RECORDINGS_DIR
 from .state import manager
@@ -258,6 +266,23 @@ async def api_auth_logout(request: Request) -> Response:
     return resp
 
 
+async def api_auth_stream_token(request: Request) -> JSONResponse:
+    """Stellt einen signierten Stream-/AirPlay-Token aus (leer falls Auth aus)."""
+    tok = sign_stream_token() if is_auth_enabled(manager.settings_mgr) else ""
+    return JSONResponse({"success": True, "token": tok})
+
+
+async def api_qr_svg(request: Request) -> Response:
+    """Erzeugt einen Offline-QR-Code als SVG für Sender-Handover (/clip/{prog_idx})."""
+    target = request.query_params.get("url", "").strip()
+    if not target:
+        base = str(request.base_url).rstrip("/")
+        prog_idx = request.query_params.get("prog_idx", "").strip()
+        target = f"{base}/clip/{prog_idx}" if prog_idx else f"{base}/clip"
+    svg = await asyncio.to_thread(render_qr_svg, target, 220)
+    return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-cache"})
+
+
 async def api_manifest_webmanifest(request: Request) -> Response:
     return Response(render_manifest_json("/"), media_type="application/manifest+json")
 
@@ -369,7 +394,22 @@ async def api_hls_live_playlist(request: Request) -> Response:
     ):
         return Response("Geplante Timer-Aufnahme läuft auf einem anderen Kanal.", status_code=409)
 
-    ok, m3u8_or_err = await asyncio.to_thread(manager.hls_mgr.get_live_playlist, prog_idx)
+    fmt = request.query_params.get("fmt", "ts").strip().lower()
+    try:
+        audio_idx = int(request.query_params.get("audio", "0"))
+    except ValueError:
+        audio_idx = 0
+    stream_tok = request.query_params.get("st", "").strip()
+    if not stream_tok and is_auth_enabled(manager.settings_mgr):
+        stream_tok = sign_stream_token()
+
+    ok, m3u8_or_err = await asyncio.to_thread(
+        manager.hls_mgr.get_live_playlist,
+        prog_idx,
+        segment_type=fmt,
+        audio_idx=audio_idx,
+        stream_token=stream_tok,
+    )
     if not ok:
         return Response(m3u8_or_err, status_code=503)
     return Response(
@@ -388,7 +428,8 @@ async def api_hls_live_segment(request: Request) -> Response:
     seg_path = await asyncio.to_thread(manager.hls_mgr.get_live_segment, prog_idx, seg)
     if seg_path is None:
         return Response("Segment nicht gefunden", status_code=404)
-    return FileResponse(str(seg_path), media_type="video/mp2t", headers={"Cache-Control": "no-cache"})
+    mime = "video/mp4" if seg_path.suffix in (".m4s", ".mp4") else "video/mp2t"
+    return FileResponse(str(seg_path), media_type=mime, headers={"Cache-Control": "no-cache"})
 
 
 async def api_hls_recording_playlist(request: Request) -> Response:
@@ -396,7 +437,12 @@ async def api_hls_recording_playlist(request: Request) -> Response:
     rec_path = RECORDINGS_DIR / safe_name
     if not rec_path.is_file():
         return Response("Datei nicht gefunden", status_code=404)
-    ok, m3u8_or_err = await asyncio.to_thread(manager.hls_mgr.get_recording_hls_playlist, rec_path)
+    stream_tok = request.query_params.get("st", "").strip()
+    if not stream_tok and is_auth_enabled(manager.settings_mgr):
+        stream_tok = sign_stream_token()
+    ok, m3u8_or_err = await asyncio.to_thread(
+        manager.hls_mgr.get_recording_hls_playlist, rec_path, stream_token=stream_tok
+    )
     if not ok:
         return Response(m3u8_or_err, status_code=503)
     return Response(

@@ -74,6 +74,35 @@ def verify_session_cookie(token: str) -> bool:
     return hmac.compare_digest(sig, expected)
 
 
+def sign_stream_token(ttl_sec: int = 43200) -> str:
+    """Erstellt einen signierten Kurzzeit-Token (?st=...) für HLS/AirPlay/VLC ohne Browser-Cookie."""
+    exp = str(int(time.time()) + ttl_sec)
+    payload = f"st.{exp}".encode("ascii")
+    sig = hmac.new(_SESSION_SECRET, payload, hashlib.sha256).hexdigest()[:32]
+    return f"{exp}.{sig}"
+
+
+def verify_stream_token(token: str) -> bool:
+    if not token or "." not in token:
+        return False
+    exp_str, sig = token.split(".", 1)
+    try:
+        if int(exp_str) < int(time.time()):
+            return False
+    except ValueError:
+        return False
+    payload = f"st.{exp_str}".encode("ascii")
+    expected = hmac.new(_SESSION_SECRET, payload, hashlib.sha256).hexdigest()[:32]
+    return hmac.compare_digest(sig, expected)
+
+
+def _is_media_path(path: str) -> bool:
+    return path.startswith(("/api/hls/", "/api/stream/", "/api/recordings/")) or path in (
+        "/playlist.m3u",
+        "/xmltv.xml",
+    )
+
+
 def _has_valid_api_token(request: Request, settings_mgr: SettingsManager) -> bool:
     expected = os.environ.get("WISI_UI_TOKEN") or settings_mgr.settings.api_token
     if not expected:
@@ -122,6 +151,8 @@ class OptionalAuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         cookie = request.cookies.get(COOKIE_NAME, "")
         if verify_session_cookie(cookie) or _has_valid_api_token(request, self.settings_mgr):
+            return await call_next(request)
+        if _is_media_path(path) and verify_stream_token(request.query_params.get("st", "")):
             return await call_next(request)
         if path.startswith("/api/") or path == "/metrics":
             return JSONResponse({"success": False, "message": "Authentifizierung erforderlich"}, status_code=401)

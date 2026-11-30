@@ -14,9 +14,9 @@
 - [x] **Favoriten-Playlist, Bouquets & LCN:** `/playlist.m3u?fav=1`, Bouquet-Abruf (`0xF6/0x22+0x23` → `/api/bouquets`) & LCN (`0xF6/0x37` → `/api/channels/lcn`).
 - [x] **Apple Safari HLS, AirPlay & iOS WebClip (`/clip`):** Live- & Aufnahme-HLS (`.m3u8` + Codec-Probe + 2s-IDR-Keyframes), Service Worker (`/sw.js`), `.mobileconfig` WebClips & Mini-App.
 - [x] **Lokales HTTPS (`wisi-tv.local` + lokale Root-CA):** Paralleler HTTPS-Listener (`:8443`, `certs.py`), automatische SAN-Zertifikate für alle LAN-IPs & `.local`, `avahi-daemon` im Setup, Root-CA-Download (`/wisi-local-ca.crt`) & kombiniertes iOS-`.mobileconfig?https=1` (`com.apple.security.root` + Vollbild-WebClip).
-- [ ] **Vollständiges XMLTV (`GET /xmltv.xml`):** Standardkonformer EPG-Export inkl. Detailbeschreibungen & `x-tvg-url`-Verknüpfung in `/playlist.m3u` für VLC, Kodi, TiviMate & Apple TV.
-- [ ] **Flash-Schutz für Mini-PCs (`/dev/shm` RAM-Disk):** Live-HLS-Segmente und optionaler Timeshift-Ringpuffer im Arbeitsspeicher statt Flash-/eMMC-Writes auf dem Wyse 3040.
-- [ ] **Safari-HLS-Feinschliff (Timeshift, fMP4, Multi-Audio & QR-Handover):** Längerer Rolling-HLS-Puffer für iPhone-Timeshift, fMP4/CMAF-Container (HEVC + Tonspurwahl), signierte AirPlay-Stream-Tokens bei aktiviertem Login und QR-Code-Übergabe auf `/clip`.
+- [x] **Vollständiges XMLTV (`GET /xmltv.xml`):** Standardkonformer EPG-Export inkl. Detailbeschreibungen (`generate_xmltv()`) & automatische `x-tvg-url`-Verknüpfung in `/playlist.m3u` für VLC, Kodi, TiviMate & Apple TV.
+- [x] **Flash-Schutz für Mini-PCs (`/dev/shm` RAM-Disk):** Live-HLS-Segmente (`select_hls_root`) und Timeshift-Ringpuffer (`select_timeshift_location`) nutzen unter Linux automatisch `/dev/shm` mit dynamischem RAM-Limit statt Flash-/eMMC-Writes.
+- [x] **Safari-HLS-Feinschliff (Timeshift, fMP4, Multi-Audio & QR-Handover):** Rolling-HLS-Timeshift (`-hls_list_size 150` im RAM), fMP4/CMAF-Container (`?fmt=fmp4` inkl. HEVC-Passthrough & Tonspurwahl `?audio=`), signierte AirPlay-Stream-Tokens (`?st=`) bei aktivem Login sowie Offline-QR-Code-Handover (`/api/qr` → `/clip/{prog_idx}`).
 
 ---
 

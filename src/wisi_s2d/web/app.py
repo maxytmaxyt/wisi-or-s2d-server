@@ -28,6 +28,7 @@ from .api_admin import (
     api_auth_login,
     api_auth_logout,
     api_auth_status,
+    api_auth_stream_token,
     api_auto_timers_create,
     api_auto_timers_delete,
     api_auto_timers_list,
@@ -51,6 +52,7 @@ from .api_admin import (
     api_png_icon,
     api_proxy_disconnect_client,
     api_proxy_toggle,
+    api_qr_svg,
     api_satip_desc_xml,
     api_satip_status,
     api_service_worker_js,
@@ -94,6 +96,7 @@ from .api_stream import (
     api_status,
     api_stream_stop,
     api_stream_video,
+    api_xmltv,
 )
 from .auth import OptionalAuthMiddleware
 from .log_buffer import install_ring_handler
@@ -132,6 +135,7 @@ routes = [
     Route("/metrics", endpoint=api_metrics, methods=["GET"]),
     Route("/satip/desc.xml", endpoint=api_satip_desc_xml, methods=["GET"]),
     Route("/playlist.m3u", endpoint=api_playlist_m3u, methods=["GET"]),
+    Route("/xmltv.xml", endpoint=api_xmltv, methods=["GET"]),
     Route("/api/status", endpoint=api_status, methods=["GET"]),
     Route("/api/connect", endpoint=api_connect, methods=["POST"]),
     Route("/api/disconnect", endpoint=api_disconnect, methods=["POST"]),
@@ -160,6 +164,8 @@ routes = [
     Route("/api/auth/status", endpoint=api_auth_status, methods=["GET"]),
     Route("/api/auth/login", endpoint=api_auth_login, methods=["POST"]),
     Route("/api/auth/logout", endpoint=api_auth_logout, methods=["POST"]),
+    Route("/api/auth/stream-token", endpoint=api_auth_stream_token, methods=["GET"]),
+    Route("/api/qr", endpoint=api_qr_svg, methods=["GET"]),
     Route("/api/stream/stop", endpoint=api_stream_stop, methods=["POST"]),
     Route("/api/stream/{prog_idx}", endpoint=api_stream_video, methods=["GET"]),
     Route("/api/hls/{prog_idx}/index.m3u8", endpoint=api_hls_live_playlist, methods=["GET"]),

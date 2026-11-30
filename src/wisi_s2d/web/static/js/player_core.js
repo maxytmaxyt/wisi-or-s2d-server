@@ -2,10 +2,24 @@
  * player_core.js – Stream-Wiedergabe, Moduswechsel & Zapping
  */
 
+let _cachedStreamToken = '';
+
+async function ensureStreamToken() {
+  if (_cachedStreamToken) return _cachedStreamToken;
+  try {
+    const res = await fetch('/api/auth/stream-token');
+    if (res.ok) _cachedStreamToken = (await res.json()).token || '';
+  } catch (e) {}
+  return _cachedStreamToken;
+}
+
 function buildStreamUrl(progIdx) {
   const mode = document.getElementById('streamModeSelect')?.value || 'auto';
-  if (mode === 'hls' || (mode === 'auto' && isAppleSafariBrowser())) {
-    return `${window.location.origin}/api/hls/${progIdx}/index.m3u8`;
+  const audio = document.getElementById('audioTrackSelect')?.value || '0';
+  const tokQ = _cachedStreamToken ? `&st=${encodeURIComponent(_cachedStreamToken)}` : '';
+  if (mode === 'hls' || mode === 'hls_fmp4' || (mode === 'auto' && isAppleSafariBrowser())) {
+    const fmt = mode === 'hls_fmp4' ? 'fmp4' : 'ts';
+    return `${window.location.origin}/api/hls/${progIdx}/index.m3u8?fmt=${fmt}&audio=${audio}${tokQ}`;
   }
   const base = `${window.location.origin}/api/stream/${progIdx}`;
   if (mode === 'raw') return `${base}?raw=1`;
@@ -25,23 +39,24 @@ async function playChannel(progIdx, name, fta) {
   _syncPlayerNowPlaying(currentChannels.find(c => c.prog_idx === progIdx));
   try { localStorage.setItem('wisi_last_prog_idx', String(progIdx)); } catch (e) {}
 
+  await ensureStreamToken();
   const videoEl = document.getElementById('videoElement');
   const mode = document.getElementById('streamModeSelect')?.value || 'auto';
   const streamUrl = buildStreamUrl(progIdx);
-  const useHls = mode === 'hls' || (mode === 'auto' && isAppleSafariBrowser(videoEl));
+  const useHls = mode === 'hls' || mode === 'hls_fmp4' || (mode === 'auto' && isAppleSafariBrowser(videoEl));
   destroyMpegtsPlayer();
   if (videoEl) { videoEl.removeAttribute('src'); videoEl.load(); }
   setStandbyVisible(false);
-  setTimeshiftEnabled(!useHls);
+  setTimeshiftEnabled(true);
   if (typeof updateActiveChannelRow === 'function') updateActiveChannelRow(prevIdx, activeProgIdx);
 
   if (useHls && videoEl) {
     _playerRetryCount = 0;
     const pipeBadge = document.getElementById('playerPipelineBadge');
-    if (pipeBadge) { pipeBadge.style.display = 'inline-block'; pipeBadge.textContent = 'Safari HLS'; }
+    if (pipeBadge) { pipeBadge.style.display = 'inline-block'; pipeBadge.textContent = mode === 'hls_fmp4' ? 'Safari fMP4' : 'Safari HLS'; }
     videoEl.src = streamUrl;
     videoEl.play().catch(() => {});
-    showToast('Safari HLS gestartet: ' + name);
+    showToast((mode === 'hls_fmp4' ? 'Safari fMP4' : 'Safari HLS') + ' gestartet: ' + name);
     return;
   }
 

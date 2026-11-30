@@ -7,6 +7,8 @@ gepuffert an aktive HTTP-Clients und leitet Chunks an die Aufnahme weiter.
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 import queue
 import shutil
 import threading
@@ -27,6 +29,24 @@ log = logging.getLogger("wisi.ui.stream_engine")
 TIMESHIFT_MAX_BYTES = 256 * 1024 * 1024
 TIMESHIFT_TRIM_KEEP_BYTES = 128 * 1024 * 1024
 MIN_FREE_DISK_BYTES = 300 * 1024 * 1024
+
+
+def select_timeshift_location(fallback_dir: Path | None = None) -> tuple[Path, bool, int]:
+    """Wählt unter Linux bevorzugt /dev/shm (RAM-Disk) gegen Flash-/eMMC-Verschleiß."""
+    base_fallback = fallback_dir or RECORDINGS_DIR
+    if os.name != "nt":
+        shm = Path("/dev/shm")
+        if shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+            try:
+                free = shutil.disk_usage(shm).free
+                if free >= 200 * 1024 * 1024:
+                    cap = min(TIMESHIFT_MAX_BYTES, max(64 * 1024 * 1024, free // 3))
+                    ram_dir = shm / "wisi_timeshift"
+                    ram_dir.mkdir(parents=True, exist_ok=True)
+                    return ram_dir / "_timeshift.ts", True, cap
+            except OSError:
+                pass
+    return base_fallback / "_timeshift.ts", False, TIMESHIFT_MAX_BYTES
 
 
 class StreamEngine:
@@ -52,7 +72,10 @@ class StreamEngine:
             "pipeline": "",
         }
         self.timeshift_file: Any = None
-        self.timeshift_path = RECORDINGS_DIR / "_timeshift.ts"
+        ts_path, ts_ram, ts_cap = select_timeshift_location()
+        self.timeshift_path = ts_path
+        self.timeshift_in_ram: bool = ts_ram
+        self.timeshift_max_bytes: int = ts_cap
         self.timeshift_lock = threading.Lock()
         self._timeshift_bytes = 0
         self._timeshift_disk_full = False
@@ -199,7 +222,7 @@ class StreamEngine:
                                 return
                         self.timeshift_file.write(chunk)
                         self._timeshift_bytes += len(chunk)
-                        if self._timeshift_bytes >= TIMESHIFT_MAX_BYTES:
+                        if self._timeshift_bytes >= self.timeshift_max_bytes:
                             self._rotate_timeshift_locked()
                     except Exception:
                         pass
@@ -284,7 +307,8 @@ class StreamEngine:
         svc_name = self.active_service.name if self.active_service else "Timeshift"
         safe_name = "".join(c if c.isalnum() or c in " -_" else "_" for c in svc_name)
         timestamp = time.strftime("%Y%m%d_%H%M%S")
-        target_ts = self.timeshift_path.parent / f"{safe_name}_Timeshift_{timestamp}.ts"
+        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        target_ts = RECORDINGS_DIR / f"{safe_name}_Timeshift_{timestamp}.ts"
 
         try:
             shutil.copyfile(self.timeshift_path, target_ts)

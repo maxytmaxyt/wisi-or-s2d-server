@@ -29,8 +29,14 @@
       <select id="streamModeSelect" class="stream-mode-select" aria-label="Stream-Modus" onchange="onStreamModeChange()">
         <option value="auto" selected>Modus: Auto</option>
         <option value="hls">Safari / iOS (HLS)</option>
+        <option value="hls_fmp4">Safari fMP4 (HEVC)</option>
         <option value="1">Transcode (H.264)</option>
         <option value="raw">Raw MPEG-TS</option>
+      </select>
+      <select id="audioTrackSelect" class="stream-mode-select" aria-label="Tonspur" onchange="onStreamModeChange()" title="HLS-Tonspur wählen">
+        <option value="0" selected>Ton: Spur 1</option>
+        <option value="1">Ton: Spur 2</option>
+        <option value="2">Ton: Spur 3</option>
       </select>
     </div>
 
@@ -73,7 +79,9 @@
       <button type="button" id="btnAirplay" class="secondary sm" style="display:none;" onclick="showAirplayPicker()" title="AirPlay">AirPlay</button>
       <button type="button" class="secondary sm" onclick="toggleFullscreen()" title="Vollbild (F)">Vollbild</button>
       <button type="button" class="secondary sm" onclick="copyStreamUrl()">URL kopieren</button>
+      <button type="button" class="secondary sm" onclick="openQrHandover()" title="Sender per QR auf Handy öffnen">Handy (QR)</button>
       <button type="button" class="secondary sm" onclick="openInVlc()">VLC</button>
     </div>
+    <div id="qrHandoverBox" style="display:none;margin-top:10px;padding:12px;background:#0f172a;border:1px solid #26334d;border-radius:10px;text-align:center;"></div>
   </div>
 </div>
