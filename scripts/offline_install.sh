@@ -36,32 +36,140 @@ fi
 echo "=== [1/5] Prüfe & installiere fehlende Offline-.deb-Pakete ==="
 if [ -d "$DEBS_DIR" ] && ls "$DEBS_DIR"/*.deb >/dev/null 2>&1; then
     REQUIRED_PKGS=(avahi-daemon ffmpeg vainfo i965-va-driver intel-media-va-driver python3-venv python3-pip git curl ca-certificates network-manager dnsmasq-base iproute2)
-    ANY_MISSING=0
+    MISSING_PKGS=()
+    INSTALLED_DUMP="$(dpkg-query -W -f='${Package}\t${Status}\t${Version}\t${Provides}\n' 2>/dev/null || true)"
     for pkg in "${REQUIRED_PKGS[@]}"; do
-        st="$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)"
-        if [ "$st" != "install ok installed" ]; then
-            ANY_MISSING=1
+        if ! printf '%s\n' "$INSTALLED_DUMP" | awk -F'\t' -v p="$pkg" '$1==p && $2=="install ok installed" {found=1} END{exit !found}'; then
+            MISSING_PKGS+=("$pkg")
             echo "  Fehlendes Paket erkannt: $pkg"
         fi
     done
-    if [ "$ANY_MISSING" -eq 1 ]; then
-        INSTALL_LIST=()
-        for deb in "$DEBS_DIR"/*.deb; do
-            pname="$(dpkg-deb -f "$deb" Package 2>/dev/null || true)"
-            pver="$(dpkg-deb -f "$deb" Version 2>/dev/null || true)"
-            cur_st="$(dpkg-query -W -f='${Status}' "$pname" 2>/dev/null || true)"
-            cur_ver="$(dpkg-query -W -f='${Version}' "$pname" 2>/dev/null || true)"
-            if [ "$cur_st" != "install ok installed" ]; then
-                INSTALL_LIST+=("$deb")
-            elif [ -n "$cur_ver" ] && [ -n "$pver" ] && dpkg --compare-versions "$pver" gt "$cur_ver"; then
-                INSTALL_LIST+=("$deb")
-            fi
-        done
+
+    if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+        mapfile -t INSTALL_LIST < <(
+            python3 - "$DEBS_DIR" "${MISSING_PKGS[@]}" <<'PYEOF'
+import glob, os, re, subprocess, sys
+
+debs_dir = sys.argv[1]
+roots = sys.argv[2:]
+
+# 1) Aktuell installierte Pakete in einem einzigen dpkg-query-Aufruf einlesen
+inst_dump = subprocess.check_output(
+    ["dpkg-query", "-W", "-f=${Package}\t${Status}\t${Version}\t${Provides}\n"],
+    text=True, stderr=subprocess.DEVNULL,
+)
+installed = {}   # pkg -> ver
+provides = {}    # virt -> [real_pkg]
+for line in inst_dump.splitlines():
+    parts = line.split("\t")
+    if len(parts) < 2 or parts[1] != "install ok installed":
+        continue
+    pkg = parts[0]
+    ver = parts[2] if len(parts) > 2 else ""
+    installed[pkg] = ver
+    prov_raw = parts[3] if len(parts) > 3 else ""
+    for p in prov_raw.split(","):
+        pname = p.strip().split(" ", 1)[0].split(":", 1)[0]
+        if pname:
+            provides.setdefault(pname, []).append(pkg)
+
+# 2) Lokale .deb-Metadaten einlesen (mit Fortschrittsanzeige)
+deb_files = sorted(glob.glob(os.path.join(debs_dir, "*.deb")))
+deb_map = {}       # pkg -> (ver, path, deps_str)
+deb_provides = {}  # virt -> [pkg]
+total = len(deb_files)
+print(f"  Scanne {total} Offline-.deb-Pakete ...", file=sys.stderr, flush=True)
+for idx, path in enumerate(deb_files, 1):
+    if idx % 50 == 0 or idx == total:
+        print(f"    [{idx}/{total}] gescannt", file=sys.stderr, flush=True)
+    res = subprocess.run(
+        ["dpkg-deb", "-W", "--showformat=${Package}\t${Version}\t${Provides}\t${Depends}\t${Pre-Depends}", path],
+        capture_output=True, text=True,
+    )
+    if res.returncode != 0 or "\t" not in res.stdout:
+        continue
+    cols = res.stdout.split("\t")
+    pkg = cols[0].strip()
+    ver = cols[1].strip() if len(cols) > 1 else ""
+    prov = cols[2].strip() if len(cols) > 2 else ""
+    deps = ", ".join(x.strip() for x in cols[3:5] if x.strip())
+    if pkg:
+        deb_map[pkg] = (ver, path, deps)
+        for p in prov.split(","):
+            pname = p.strip().split(" ", 1)[0].split(":", 1)[0]
+            if pname:
+                deb_provides.setdefault(pname, []).append(pkg)
+
+def cmp_ver(v1, op, v2):
+    op_map = {"<<": "lt", "<=": "le", "=": "eq", ">=": "ge", ">>": "gt"}
+    return subprocess.run(["dpkg", "--compare-versions", v1, op_map.get(op, "ge"), v2]).returncode == 0
+
+def parse_clauses(deps_str):
+    clauses = []
+    for raw in deps_str.split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        alts = []
+        for alt in raw.split("|"):
+            m = re.match(r"^\s*([a-z0-9+.\-]+)(?::[^\s(]+)?(?:\s*\(\s*(<<|<=|=|>=|>>)\s*([^)\s]+)\s*\))?", alt)
+            if m:
+                alts.append((m.group(1), m.group(2), m.group(3)))
+        if alts:
+            clauses.append(alts)
+    return clauses
+
+selected = {}
+queue = list(roots)
+seen = set()
+while queue:
+    pkg = queue.pop(0)
+    if pkg in seen:
+        continue
+    seen.add(pkg)
+    if pkg not in deb_map:
+        for real in deb_provides.get(pkg, []):
+            if real not in seen:
+                queue.append(real)
+        continue
+    ver, path, deps_str = deb_map[pkg]
+    if pkg in installed and pkg not in roots and not cmp_ver(ver, ">>", installed[pkg]):
+        continue
+    selected[pkg] = path
+    for alts in parse_clauses(deps_str):
+        satisfied = False
+        for name, op, req_ver in alts:
+            if name in selected:
+                satisfied = True
+                break
+            if name in installed:
+                if not op or cmp_ver(installed[name], op, req_ver):
+                    satisfied = True
+                    break
+            if not op and any(r in installed or r in selected for r in provides.get(name, [])):
+                satisfied = True
+                break
+        if not satisfied:
+            for name, op, req_ver in alts:
+                if name in deb_map:
+                    queue.append(name)
+                    break
+                if any(r in deb_map for r in deb_provides.get(name, [])):
+                    for r in deb_provides[name]:
+                        if r in deb_map:
+                            queue.append(r)
+                            break
+                    break
+
+for pkg in sorted(selected):
+    print(selected[pkg])
+PYEOF
+        )
         if [ "${#INSTALL_LIST[@]}" -gt 0 ]; then
-            echo "  Installiere ${#INSTALL_LIST[@]} fehlende/neuere .deb-Pakete …"
-            DEBIAN_FRONTEND=noninteractive dpkg -i --force-depends "${INSTALL_LIST[@]}" || true
+            echo "  Installiere ${#INSTALL_LIST[@]} benötigte .deb-Pakete …"
+            DEBIAN_FRONTEND=noninteractive dpkg -i --force-confdef --force-confold --force-depends "${INSTALL_LIST[@]}" || true
             DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
-            apt-get install -f -y --no-download >/dev/null 2>&1 || true
+            apt-get check >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -f -y --no-download >/dev/null 2>&1 || true
         fi
     else
         echo "  Alle benötigten Debian-Pakete sind bereits installiert."
