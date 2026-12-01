@@ -258,7 +258,12 @@ def render_aasa_json() -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
-def render_clip_page(channels: list[dict[str, object]], initial_prog_idx: int | None = None) -> str:
+def render_clip_page(
+    channels: list[dict[str, object]],
+    initial_prog_idx: int | None = None,
+    *,
+    https_enabled: bool = True,
+) -> str:
     """Rendert den leichtgewichtigen Instant-Mini-Player (/clip) inkl. Safari-HLS."""
     opts_list: list[str] = []
     for c in channels:
@@ -269,6 +274,7 @@ def render_clip_page(channels: list[dict[str, object]], initial_prog_idx: int | 
                 f'<option value="{raw_idx}" {sel}>{html.escape(str(c.get("name", "")))}</option>'
             )
     opts = "\n".join(opts_list) if opts_list else '<option value="">Noch keine Sender geladen</option>'
+    clip_mc_href = "/wisi-s2d.mobileconfig?https=1&clip=1" if https_enabled else "/wisi-s2d.mobileconfig?clip=1"
     return f"""<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -300,9 +306,9 @@ def render_clip_page(channels: list[dict[str, object]], initial_prog_idx: int | 
   <div class="wrap">
     <div class="top">
       <div style="display:flex;align-items:center;gap:8px;"><strong>WISI S2D Mini-Player</strong><span class="badge">Instant Clip</span></div>
-      <div class="bar"><a class="btn sec" href="/wisi-s2d.mobileconfig?clip=1">iOS Clip laden</a><a class="btn sec" href="/">Voll-App</a></div>
+      <div class="bar"><a class="btn sec" href="{clip_mc_href}">iOS Clip laden</a><a class="btn sec" href="/">Voll-App</a></div>
     </div>
-    <video id="clipVideo" controls autoplay muted playsinline webkit-playsinline x-webkit-airplay="allow"></video>
+    <video id="clipVideo" controls playsinline webkit-playsinline x-webkit-airplay="allow"></video>
     <div class="bar">
       <select id="clipSelect" onchange="startClipChannel()">{opts}</select>
       <button type="button" onclick="startClipChannel()">Play</button>
@@ -313,10 +319,11 @@ def render_clip_page(channels: list[dict[str, object]], initial_prog_idx: int | 
   <script src="/static/mpegts.min.js" defer></script>
   <script>
     let clipPlayer=null;
-    const isAppleHls=()=>{{const v=document.getElementById('clipVideo');return !!(v&&v.canPlayType('application/vnd.apple.mpegurl')&&(/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)&&!/Chrome|CriOS|Edg|Firefox/.test(navigator.userAgent)));}};
+    const isAppleHls=()=>{{const v=document.getElementById('clipVideo'),u=navigator.userAgent||'';if(!v||!v.canPlayType('application/vnd.apple.mpegurl'))return false;if(/iPad|iPhone|iPod/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))return true;return /Safari/i.test(u)&&!/Chrome|Chromium|CriOS|Edg|EdgiOS|Firefox|FxiOS|OPR|OPiOS/i.test(u);}};
+    function _playClip(v,p){{if(p&&p.catch)p.catch(e=>{{if(!v.muted&&e&&(e.name==='NotAllowedError'||e.name==='AbortError')){{v.muted=true;v.play().catch(()=>{{}});}}}});}}
     function stopClip(sendStop){{if(clipPlayer){{try{{clipPlayer.destroy();}}catch(e){{}}clipPlayer=null;}}const v=document.getElementById('clipVideo');if(v){{v.pause();v.removeAttribute('src');v.load();}}if(sendStop)fetch('/api/stream/stop',{{method:'POST'}}).catch(()=>{{}});}}
-    function startClipChannel(){{const idx=document.getElementById('clipSelect').value;const v=document.getElementById('clipVideo');const msg=document.getElementById('clipMsg');if(!idx||!v)return;stopClip(false);if(isAppleHls()||typeof mpegts==='undefined'||!mpegts.getFeatureList().mseLivePlayback){{const url=`/api/hls/${{idx}}/index.m3u8`;msg.textContent='Starte Safari HLS Stream…';v.src=url;v.play().catch(()=>{{}});}}else{{msg.textContent='Starte MSE Live-Stream…';clipPlayer=mpegts.createPlayer({{type:'mse',isLive:true,url:`/api/stream/${{idx}}`}});clipPlayer.attachMediaElement(v);clipPlayer.load();clipPlayer.play().catch(()=>{{}});}}}}
-    window.addEventListener('DOMContentLoaded',()=>{{if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{{}});if(document.getElementById('clipSelect').value)startClipChannel();}});
+    function startClipChannel(isAuto){{const idx=document.getElementById('clipSelect').value;const v=document.getElementById('clipVideo');const msg=document.getElementById('clipMsg');if(!idx||!v)return;stopClip(false);v.muted=!!isAuto;if(isAppleHls()||typeof mpegts==='undefined'||!mpegts.getFeatureList().mseLivePlayback){{const url=`/api/hls/${{idx}}/index.m3u8`;msg.textContent='Starte Safari HLS Stream…';v.src=url;_playClip(v,v.play());}}else{{msg.textContent='Starte MSE Live-Stream…';clipPlayer=mpegts.createPlayer({{type:'mse',isLive:true,url:`/api/stream/${{idx}}`}});clipPlayer.attachMediaElement(v);clipPlayer.load();_playClip(v,clipPlayer.play());}}}}
+    window.addEventListener('DOMContentLoaded',()=>{{if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{{}});if(document.getElementById('clipSelect').value)startClipChannel(true);}});
   </script>
 </body>
 </html>

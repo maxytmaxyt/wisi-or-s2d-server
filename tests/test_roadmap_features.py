@@ -386,6 +386,14 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("webkit-playsinline", clip_html)
         self.assertIn("x-webkit-airplay", clip_html)
         self.assertIn("/clip/manifest.webmanifest", clip_html)
+        self.assertNotIn("autoplay muted", clip_html)
+        self.assertIn('<video id="clipVideo" controls playsinline', clip_html)
+        self.assertIn("EdgiOS|Firefox|FxiOS|OPR|OPiOS", clip_html)
+
+        with patch.object(manager, "https_enabled", True):
+            st_clip_https, _, raw_clip_https = _http_call("GET", "/clip")
+            self.assertEqual(st_clip_https, 200)
+            self.assertIn("/wisi-s2d.mobileconfig?https=1&clip=1", raw_clip_https.decode())
 
         st_home, _, raw_home = _http_call("GET", "/")
         self.assertEqual(st_home, 200)
@@ -393,6 +401,14 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("apple-mobile-web-app-capable", home_html)
         self.assertIn("apple-touch-icon", home_html)
         self.assertIn("pwa_install.js", home_html)
+        self.assertNotIn("autoplay muted", home_html)
+        self.assertIn('<video id="videoElement" controls playsinline', home_html)
+
+        helpers_js = (
+            Path(__file__).resolve().parent.parent / "src" / "wisi_s2d" / "web" / "static" / "js" / "player_helpers.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("playVideoWithAudioFallback", helpers_js)
+        self.assertIn("EdgiOS|Firefox|FxiOS|OPR|OPiOS", helpers_js)
 
     def test_local_https_ca_san_cert_tls_handshake_and_mobileconfig(self) -> None:
         import ssl

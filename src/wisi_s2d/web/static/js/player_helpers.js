@@ -34,7 +34,19 @@ function isAppleSafariBrowser(videoEl) {
   if (!el || !el.canPlayType || !el.canPlayType('application/vnd.apple.mpegurl')) return false;
   const ua = navigator.userAgent || '';
   if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return true;
-  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/i.test(ua);
+  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|EdgiOS|Firefox|FxiOS|OPR|OPiOS/i.test(ua);
+}
+
+function playVideoWithAudioFallback(videoEl, playPromise) {
+  if (!videoEl || !playPromise || typeof playPromise.catch !== 'function') return;
+  playPromise.catch((err) => {
+    if (!videoEl.muted && err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+      videoEl.muted = true;
+      const p2 = videoEl.play();
+      if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+      showToast('Autoplay ohne Klick stummgeschaltet – Lautsprecher im Player aktivieren.', 'info');
+    }
+  });
 }
 
 function ensureMpegtsLoaded() {

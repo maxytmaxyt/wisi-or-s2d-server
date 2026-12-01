@@ -490,9 +490,9 @@ class HlsManager:
                 if is_mpeg2:
                     vaapi_dev = find_vaapi_device(ffmpeg_bin)
                     if vaapi_dev:
-                        cmd.extend(["-vaapi_device", vaapi_dev, "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-qp", "23"])
+                        cmd.extend(["-vaapi_device", vaapi_dev, "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-g", "100", "-qp", "23"])
                     else:
-                        cmd.extend(["-c:v", "libx264", "-preset", "ultrafast", "-profile:v", "main", "-pix_fmt", "yuv420p", "-crf", "23"])
+                        cmd.extend(["-c:v", "libx264", "-preset", "ultrafast", "-profile:v", "main", "-pix_fmt", "yuv420p", "-g", "100", "-crf", "23"])
                 else:
                     cmd.extend(["-c:v", "copy"])
                 cmd.extend([

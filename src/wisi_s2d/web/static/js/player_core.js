@@ -56,8 +56,9 @@ async function playChannel(progIdx, name, fta) {
     _playerRetryCount = 0;
     const pipeBadge = document.getElementById('playerPipelineBadge');
     if (pipeBadge) { pipeBadge.style.display = 'inline-block'; pipeBadge.textContent = mode === 'hls_fmp4' ? 'Safari fMP4' : 'Safari HLS'; }
+    try { videoEl.muted = localStorage.getItem('wisi_player_muted') === '1'; } catch (e) { videoEl.muted = false; }
     videoEl.src = streamUrl;
-    videoEl.play().catch(() => {});
+    playVideoWithAudioFallback(videoEl, videoEl.play());
     if (typeof pollStatus === 'function') setTimeout(() => pollStatus(), 900);
     showToast((mode === 'hls_fmp4' ? 'Safari fMP4' : 'Safari HLS') + ' gestartet: ' + name);
     return;
@@ -82,12 +83,14 @@ async function playChannel(progIdx, name, fta) {
         showToast('Codec-Hinweis: Teste "Safari / iOS (HLS)", "Transcode (H.264)" oder "VLC".', 'error');
       }
     });
+    try { videoEl.muted = localStorage.getItem('wisi_player_muted') === '1'; } catch (e) { videoEl.muted = false; }
     player.attachMediaElement(videoEl);
     player.load();
-    player.play().catch(() => {});
+    playVideoWithAudioFallback(videoEl, player.play());
   } else {
+    try { videoEl.muted = localStorage.getItem('wisi_player_muted') === '1'; } catch (e) { videoEl.muted = false; }
     videoEl.src = `${window.location.origin}/api/hls/${progIdx}/index.m3u8`;
-    videoEl.play().catch(() => {});
+    playVideoWithAudioFallback(videoEl, videoEl.play());
   }
   if (typeof pollStatus === 'function') setTimeout(() => pollStatus(), 900);
   showToast('Kanal gewählt: ' + name);

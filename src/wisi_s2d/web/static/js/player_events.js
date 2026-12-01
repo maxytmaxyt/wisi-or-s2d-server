@@ -15,14 +15,15 @@ document.addEventListener('DOMContentLoaded', () => {
   if (vid) {
     try {
       const savedVol = parseFloat(localStorage.getItem('wisi_volume') || '');
-      if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) vid.volume = savedVol;
-      if (localStorage.getItem('wisi_muted') === '1') vid.muted = true;
+      if (!isNaN(savedVol) && savedVol > 0 && savedVol <= 1) vid.volume = savedVol;
+      vid.muted = localStorage.getItem('wisi_player_muted') === '1';
+      localStorage.removeItem('wisi_muted');
     } catch (e) {}
 
     vid.addEventListener('volumechange', () => {
       try {
         localStorage.setItem('wisi_volume', String(vid.volume));
-        localStorage.setItem('wisi_muted', vid.muted ? '1' : '0');
+        localStorage.setItem('wisi_player_muted', vid.muted ? '1' : '0');
       } catch (e) {}
     });
 

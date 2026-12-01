@@ -32,7 +32,7 @@ async function toggleRecording() {
   }
 }
 
-function playRecordedFile(filename) {
+async function playRecordedFile(filename) {
   const vid = document.getElementById('videoElement');
   if (!vid) {
     window.location.href = '/?play_rec=' + encodeURIComponent(filename);
@@ -41,6 +41,7 @@ function playRecordedFile(filename) {
   const prevIdx = activeProgIdx;
   destroyMpegtsPlayer();
   if (prevIdx && prevIdx > 0) fetch('/api/stream/stop', { method: 'POST' }).catch(() => {});
+  if (typeof ensureStreamToken === 'function') await ensureStreamToken();
   activeProgIdx = 0;
   activeChannelName = filename;
   _setTextCached('playerChannelName', 'Aufnahme: ' + filename);
@@ -57,9 +58,11 @@ function playRecordedFile(filename) {
       : `${window.location.origin}/api/recordings/stream/${encodeURIComponent(filename)}${tokQ}`);
   setStandbyVisible(false);
   setTimeshiftEnabled(false);
+  try { vid.muted = localStorage.getItem('wisi_player_muted') === '1'; } catch (e) { vid.muted = false; }
   vid.src = playUrl;
   vid.controls = true;
-  vid.play().catch(() => {});
+  if (typeof playVideoWithAudioFallback === 'function') playVideoWithAudioFallback(vid, vid.play());
+  else vid.play().catch(() => {});
   if (typeof updateActiveChannelRow === 'function') updateActiveChannelRow(prevIdx, null);
   showToast('Spiele Aufnahme: ' + filename);
 }

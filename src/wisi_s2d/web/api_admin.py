@@ -377,7 +377,7 @@ async def api_clip_page(request: Request) -> HTMLResponse:
         {"prog_idx": s.prog_idx, "name": s.name} for s in manager.services
     ]
     return HTMLResponse(
-        render_clip_page(chs, initial_prog_idx=init_idx),
+        render_clip_page(chs, initial_prog_idx=init_idx, https_enabled=manager.https_enabled),
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
     )
 
