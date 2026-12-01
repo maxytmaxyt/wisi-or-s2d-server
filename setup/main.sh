@@ -180,6 +180,8 @@ VENV_DIR="$REPO_DIR/.venv"
 . "$_SCRIPT_DIR/lib/network.sh"
 # shellcheck source=lib/service.sh
 . "$_SCRIPT_DIR/lib/service.sh"
+# shellcheck source=lib/power.sh
+. "$_SCRIPT_DIR/lib/power.sh"
 
 TARGET_USER="$(resolve_target_user)"
 TARGET_HOME="$(resolve_user_home "$TARGET_USER")"
@@ -195,4 +197,5 @@ detect_os
 install_os_packages
 install_python_app
 setup_network
+setup_power_management "$REPO_DIR" "$VENV_DIR/bin/python"
 setup_systemd_service

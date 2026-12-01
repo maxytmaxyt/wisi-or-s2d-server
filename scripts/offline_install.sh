@@ -234,6 +234,9 @@ EOF
         systemctl enable wisi-server.service
     fi
     systemctl restart wisi-server.service
+    if [ -x "$TARGET_DIR/setup/lib/power.sh" ]; then
+        bash "$TARGET_DIR/setup/lib/power.sh" "$TARGET_DIR" "$VENV_PY" || true
+    fi
     sleep 2
     systemctl --no-pager -l status wisi-server | head -n 12 || true
 fi

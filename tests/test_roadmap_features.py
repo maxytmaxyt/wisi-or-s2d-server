@@ -916,6 +916,82 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertNotIn(b"\r\n", (root / "scripts" / "build_deb.sh").read_bytes())
         self.assertLessEqual(len((root / "scripts" / "build_deb.sh").read_text(encoding="utf-8").splitlines()), 125)
 
+    def test_power_management_rtc_wake_wol_resume_and_system_files(self) -> None:
+        from wisi_s2d.web.power import (
+            _cli_sync_rtc,
+            build_wol_magic_packet,
+            get_next_timer_wake_epoch,
+            write_rtc_wakealarm,
+        )
+
+        wake_ep, wake_ev = get_next_timer_wake_epoch(
+            [
+                {"id": "a", "status": "completed", "start_time": 2_000_000_500},
+                {"id": "b", "status": "scheduled", "title": "Tagesschau", "start_time": 2_000_001_000},
+                {"id": "c", "status": "scheduled", "title": "Spaetfilm", "start_time": 2_000_005_000},
+            ],
+            now=2_000_000_000,
+            margin_sec=120,
+        )
+        self.assertEqual(wake_ep, 2_000_000_880)
+        self.assertIsNotNone(wake_ev)
+
+        pkt = build_wol_magic_packet("aa:bb:cc:dd:ee:ff")
+        self.assertEqual(len(pkt), 102)
+        self.assertEqual(pkt[:6], b"\xff" * 6)
+        self.assertEqual(pkt[6:], bytes.fromhex("aabbccddeeff") * 16)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            rtc_file = tmp_p / "wakealarm"
+            rtc_file.write_text("0\n", encoding="ascii")
+            ok_rtc, _ = write_rtc_wakealarm(2_000_000_880, wakealarm_path=rtc_file)
+            self.assertTrue(ok_rtc)
+            self.assertEqual(rtc_file.read_text(encoding="ascii").strip(), "2000000880")
+
+            timers_json = tmp_p / "timers.json"
+            timers_json.write_text(
+                json.dumps([{"id": "1", "status": "scheduled", "title": "Doku", "start_time": int(time.time()) + 600}]),
+                encoding="utf-8",
+            )
+            with patch("wisi_s2d.web.power.RTC_WAKEALARM_PATH", rtc_file):
+                self.assertEqual(_cli_sync_rtc(timers_json), 0)
+            self.assertGreater(int(rtc_file.read_text(encoding="ascii").strip()), int(time.time()))
+
+        st_p, _, raw_p = _http_call("GET", "/api/power/status")
+        self.assertEqual(st_p, 200)
+        p_json = json.loads(raw_p.decode())["power"]
+        self.assertIn("mac_address", p_json)
+        self.assertIn("power_wake_margin_sec", p_json)
+
+        orig_rec = manager.scheduler.recording_active
+        try:
+            manager.scheduler.recording_active = True
+            st_susp, _, _ = _http_call("POST", "/api/power/suspend")
+            self.assertEqual(st_susp, 409)
+        finally:
+            manager.scheduler.recording_active = orig_rec
+
+        # Loopback-Aufruf vom Sleep-Hook /api/power/resumed ist auch bei aktivem Passwortschutz erlaubt
+        os.environ["WISI_UI_PASSWORD"] = "pw123"
+        try:
+            st_res, _, raw_res = _http_call("POST", "/api/power/resumed")
+            self.assertEqual(st_res, 200)
+            self.assertTrue(json.loads(raw_res.decode())["resumed"])
+        finally:
+            os.environ.pop("WISI_UI_PASSWORD", None)
+
+        root = Path(__file__).resolve().parents[1]
+        power_sh = root / "setup" / "lib" / "power.sh"
+        power_raw = power_sh.read_bytes()
+        self.assertNotIn(b"\r\n", power_raw)
+        self.assertLessEqual(len(power_raw.decode("utf-8").splitlines()), 125)
+        power_txt = power_raw.decode("utf-8")
+        self.assertIn("HandlePowerKey=suspend", power_txt)
+        self.assertIn("HandlePowerKeyLongPress=poweroff", power_txt)
+        self.assertIn("wisi-wol.service", power_txt)
+        self.assertIn("/usr/lib/systemd/system-sleep/wisi-power", power_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

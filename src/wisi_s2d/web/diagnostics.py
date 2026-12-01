@@ -74,6 +74,7 @@ def build_diagnostics_zip(manager: DongleManager) -> bytes:
         "satip": manager.get_satip_status(),
         "virtual_dongle": manager.get_dongle_proxy_status(),
         "https": manager.get_https_status(),
+        "power": manager.power.get_status(),
     }
 
     sys_env: dict[str, Any] = {

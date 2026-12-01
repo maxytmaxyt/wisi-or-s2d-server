@@ -112,6 +112,10 @@ class RecordingScheduler:
                         changed = True
             if changed:
                 self._save_timers()
+            if getattr(self.manager, "power", None):
+                with self.timers_lock:
+                    timer_dicts = [t.to_dict() for t in self.timers]
+                self.manager.power.sync_rtc_alarm(timers=timer_dicts)
             log.info("%d Timer aus %s geladen.", len(self.timers), TIMERS_FILE)
         except Exception as e:
             log.warning("Konnte Timer nicht laden: %s", e)
@@ -134,6 +138,8 @@ class RecordingScheduler:
 
     def _scheduler_worker(self) -> None:
         while not self._scheduler_stop.is_set():
+            if getattr(self.manager, "power", None):
+                self.manager.power.check_wall_clock_resume()
             now = time.time()
             with self.timers_lock:
                 if self.active_timer_id:
@@ -235,6 +241,8 @@ class RecordingScheduler:
                 self.recording_active = True
                 self.recording_start_time = time.time()
                 self.recording_bytes = 0
+                if getattr(self.manager, "power", None):
+                    self.manager.power.acquire_sleep_inhibitor()
                 log.info("Aufnahme gestartet: %s", rec_path)
                 return True, f"Aufnahme gestartet: {safe_filename}"
             except OSError as e:
@@ -265,6 +273,14 @@ class RecordingScheduler:
                 )
             except Exception as exc:
                 log.debug("Post-Processing Fehler: %s", exc)
+            finally:
+                if (
+                    settings_mgr.settings.power_sleep_after_timer
+                    and not self.recording_active
+                    and getattr(self.manager, "power", None)
+                    and not self.manager.get_active_tuner_consumer()[0]
+                ):
+                    self.manager.power.trigger_suspend()
 
         threading.Thread(target=_worker, name="wisi-postprocess", daemon=True).start()
 
@@ -309,6 +325,9 @@ class RecordingScheduler:
 
             dur = time.time() - self.recording_start_time
             mb = self.recording_bytes / 1_048_576
+            if getattr(self.manager, "power", None):
+                self.manager.power.release_sleep_inhibitor()
+                self.manager.power.sync_rtc_alarm()
             msg = f"Aufnahme beendet: {path.name if path else ''} ({mb:.1f} MB in {dur:.0f} s)"
             log.info(msg)
             if getattr(self.manager, "notifier", None):
@@ -415,6 +434,8 @@ class RecordingScheduler:
         with self.timers_lock:
             self.timers.append(entry)
             self._save_timers()
+        if getattr(self.manager, "power", None):
+            self.manager.power.sync_rtc_alarm()
 
         log.info("Timer hinzugefügt: %s (%s, Start: %s, %d Min)", title, ch_name, entry.to_dict()["start_str"], duration_minutes)
         return True, f"Timer '{title}' auf {ch_name} erfolgreich programmiert.", entry
@@ -431,6 +452,8 @@ class RecordingScheduler:
 
             self.timers.remove(target)
             self._save_timers()
+        if getattr(self.manager, "power", None):
+            self.manager.power.sync_rtc_alarm()
         return True, f"Timer '{target.title}' gelöscht."
 
     def list_timers(self) -> list[dict[str, Any]]:

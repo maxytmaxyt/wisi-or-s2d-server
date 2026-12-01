@@ -84,6 +84,9 @@ class ServerSettings:
     mqtt_password: str = ""
     mqtt_topic_prefix: str = "wisi_s2d"
     mqtt_ha_discovery: bool = False
+    power_wake_margin_sec: int = 120
+    power_protect_recording: bool = True
+    power_sleep_after_timer: bool = False
 
     def to_public_dict(self) -> dict[str, Any]:
         auth_active = bool(self.ui_password_hash or os.environ.get("WISI_UI_PASSWORD"))
@@ -111,6 +114,9 @@ class ServerSettings:
             "mqtt_password_configured": bool(self.mqtt_password),
             "mqtt_topic_prefix": self.mqtt_topic_prefix,
             "mqtt_ha_discovery": self.mqtt_ha_discovery,
+            "power_wake_margin_sec": self.power_wake_margin_sec,
+            "power_protect_recording": self.power_protect_recording,
+            "power_sleep_after_timer": self.power_sleep_after_timer,
         }
 
     def to_redacted_dict(self) -> dict[str, Any]:
@@ -164,6 +170,9 @@ class SettingsManager:
                         mqtt_password=str(raw.get("mqtt_password", "")),
                         mqtt_topic_prefix=str(raw.get("mqtt_topic_prefix", "wisi_s2d")).strip("/") or "wisi_s2d",
                         mqtt_ha_discovery=bool(raw.get("mqtt_ha_discovery", False)),
+                        power_wake_margin_sec=max(30, min(900, int(raw.get("power_wake_margin_sec", 120)))),
+                        power_protect_recording=bool(raw.get("power_protect_recording", True)),
+                        power_sleep_after_timer=bool(raw.get("power_sleep_after_timer", False)),
                     )
         except Exception as exc:
             log.warning("Konnte settings.json nicht laden: %s", exc)
@@ -227,6 +236,12 @@ class SettingsManager:
                 )
             if "mqtt_ha_discovery" in patch:
                 self.settings.mqtt_ha_discovery = bool(patch["mqtt_ha_discovery"])
+            if "power_wake_margin_sec" in patch:
+                self.settings.power_wake_margin_sec = max(30, min(900, int(patch["power_wake_margin_sec"] or 120)))
+            if "power_protect_recording" in patch:
+                self.settings.power_protect_recording = bool(patch["power_protect_recording"])
+            if "power_sleep_after_timer" in patch:
+                self.settings.power_sleep_after_timer = bool(patch["power_sleep_after_timer"])
             if "new_password" in patch:
                 pw = str(patch["new_password"] or "").strip()
                 if pw:

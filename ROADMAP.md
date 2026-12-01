@@ -28,6 +28,7 @@
 - [x] **SAT>IP Standard-Port `554` ohne Root & `pids=`-Filter:** `AmbientCapabilities=CAP_NET_BIND_SERVICE` in `setup/lib/service.sh`, dynamische `pids=`/`addpids=`/`delpids=`-Unterstützung und Interop-Tests mit TVHeadend/Kodi.
 - [x] **Visuelle EPG-Timeline, Konflikt-Vorschläge & Mediathek-UI:** Horizontale Mehrkanal-Zeitleiste, Ausweichvorschlag (Nachtwiederholung) bei Single-Tuner-Konflikt, Thumbnail-Galerie & verlustfreier Anfang/Ende-Schnitt auf `/recordings` sowie optionaler NAS-Export (SMB/NFS).
 - [x] **Tuner-Prioritäten & Benachrichtigungen:** Konfigurierbare Vorrang-Matrix (*Timer / Web-UI / App-Proxy / SAT>IP*), Webhooks (`ntfy.sh` / Telegram / Home Assistant) und optionale MQTT-Bridge.
+- [x] **Hardware-Aus-Knopf (Energie sparen) & Auto-Wake (`power.py`, `setup/lib/power.sh`):** Systemd-Drop-in (`HandlePowerKey=suspend`), RTC-Wakealarm für geplante Aufnahmen, Aufnahmeschutz (`systemd-inhibit`) sowie Wake-on-LAN (`wol ug`/`g`) & Resume-Reconnect.
 
 ---
 

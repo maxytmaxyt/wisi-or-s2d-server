@@ -149,6 +149,8 @@ class OptionalAuthMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path in _PUBLIC_PATHS or path.startswith("/static/"):
             return await call_next(request)
+        if path == "/api/power/resumed" and request.client and request.client.host in ("127.0.0.1", "::1"):
+            return await call_next(request)
         cookie = request.cookies.get(COOKIE_NAME, "")
         if verify_session_cookie(cookie) or _has_valid_api_token(request, self.settings_mgr):
             return await call_next(request)

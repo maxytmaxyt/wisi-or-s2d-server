@@ -1,0 +1,25 @@
+<div class="channels-card">
+  <div class="card-header-row">
+    <h3>Energie sparen &amp; Auto-Wake (Aus-Knopf, Timer &amp; LAN)</h3>
+    <button type="button" class="secondary sm" onclick="loadPowerStatus()">Status aktualisieren</button>
+  </div>
+  <p class="card-subtitle">
+    Hardware-Aus-Knopf schaltet in Suspend-to-RAM; erneutes Drücken, anstehende Timer (RTC-Wakealarm) und Wake-on-LAN wecken den Server wieder auf.
+  </p>
+  <div id="powerStatusSummary" class="item-row-sub" style="margin-bottom:10px;">Lade Energie-Status…</div>
+  <div class="form-row">
+    <div class="form-group" style="width:170px;">
+      <label for="cfgWakeMargin">Timer-Vorlauf (Sek.)</label>
+      <input type="number" id="cfgWakeMargin" min="30" max="900" value="120">
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;padding-bottom:6px;">
+      <label class="check-row"><input type="checkbox" id="cfgProtectRec" checked> Aufnahme vor Aus-Knopf schützen</label>
+      <label class="check-row"><input type="checkbox" id="cfgSleepAfterTimer"> Nach Timer-Aufnahme schlafen</label>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+    <button type="button" class="primary sm" onclick="savePowerSettings()">Speichern</button>
+    <button type="button" class="secondary sm" onclick="installSystemPower()">Systemdateien einrichten</button>
+    <button type="button" class="danger sm" onclick="triggerSuspendNow()">Jetzt Energie sparen</button>
+  </div>
+</div>

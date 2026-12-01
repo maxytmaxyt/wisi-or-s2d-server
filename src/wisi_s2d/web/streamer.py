@@ -23,6 +23,7 @@ from .dongle_proxy import DongleProxyServer
 from .hls import HlsManager
 from .notifications import NotificationManager
 from .playlist import generate_m3u_playlist
+from .power import PowerManager
 from .satip import SatIpServer
 from .scanner import TunerScanner
 from .scheduler import RECORDINGS_DIR, TIMERS_FILE, RecordingScheduler, TimerEntry
@@ -63,6 +64,7 @@ class DongleManager:
         # Subsysteme
         self.settings_mgr = SettingsManager()
         self.notifier = NotificationManager(self)
+        self.power = PowerManager(self)
         self.ch_mgr = ChannelManager(self)
         self.scheduler = RecordingScheduler(self)
         self.auto_timers = AutoTimerManager(self)
@@ -392,6 +394,7 @@ class DongleManager:
     def disconnect(self) -> None:
         self._manual_disconnect = True
         self._reconnect_stop.set()
+        self.power.release_sleep_inhibitor()
         # Stream & Hintergrund-Loops außerhalb von self.lock stoppen, damit
         # stream_thread beim Senden von 0xF8/0x07 (cmd_stream_release) nicht
         # gegen self.lock blockiert.
@@ -455,6 +458,7 @@ class DongleManager:
     def _signal_monitor_loop(self) -> None:
         consecutive_errors = 0
         while not self._signal_stop.is_set():
+            self.power.check_wall_clock_resume()
             if not self.tcp_sock or self._keepalive_dead.is_set():
                 if self._keepalive_dead.is_set() and not self._manual_disconnect:
                     threading.Thread(target=self._trigger_auto_reconnect, daemon=True).start()

@@ -39,7 +39,7 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "system": {
         "title": "WISI OR S2D – System & Diagnose",
         "css": (*_BASE_CSS, "forms.css", "system.css"),
-        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js"),
+        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js", "sys_power.js"),
     },
 }
 
@@ -69,6 +69,7 @@ def render_page(page_key: str) -> str:
     elif page_key == "system":
         content = content.replace("{{SYS_CONTROLS}}", _read_tpl("partials/sys_controls.html"))
         content = content.replace("{{SYS_PRIORITY_NOTIFY}}", _read_tpl("partials/sys_priority_notify.html"))
+        content = content.replace("{{SYS_POWER}}", _read_tpl("partials/sys_power.html"))
 
     css_files: tuple[str, ...] = cfg["css"]  # type: ignore[assignment]
     js_files: tuple[str, ...] = cfg["js"]  # type: ignore[assignment]

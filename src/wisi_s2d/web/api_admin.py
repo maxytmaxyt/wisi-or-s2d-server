@@ -503,3 +503,34 @@ async def api_notifications_test(request: Request) -> JSONResponse:
         },
         status_code=200 if all_ok else 502,
     )
+
+
+async def api_power_status(request: Request) -> JSONResponse:
+    """Liefert Status zu Power-Knopf, RTC-Timer-Wake, Sleep-Hook & Wake-on-LAN."""
+    status = await asyncio.to_thread(manager.power.get_status)
+    return JSONResponse({"success": True, "power": status})
+
+
+async def api_power_suspend(request: Request) -> JSONResponse:
+    """Setzt RTC-Wakealarm für den nächsten Timer und startet Energie sparen (systemctl suspend)."""
+    force = request.query_params.get("force", "0") in ("1", "true", "yes")
+    ok, msg = await asyncio.to_thread(manager.power.trigger_suspend, force=force)
+    return JSONResponse(
+        {"success": ok, "message": msg},
+        status_code=200 if ok else (409 if manager.recording_active and not force else 400),
+    )
+
+
+async def api_power_resumed(request: Request) -> JSONResponse:
+    """Interner Hook nach dem Aufwachen: Dongle-Reconnect & nächsten RTC-Alarm setzen."""
+    res = await asyncio.to_thread(manager.power.handle_resume)
+    return JSONResponse({"success": True, **res})
+
+
+async def api_power_install_system(request: Request) -> JSONResponse:
+    """Schreibt /etc/systemd/logind.conf.d/99-wisi-power.conf, Sleep-Hook & wisi-wol.service."""
+    ok, msg = await asyncio.to_thread(manager.power.install_system_files)
+    return JSONResponse(
+        {"success": ok, "message": msg, "power": await asyncio.to_thread(manager.power.get_status)},
+        status_code=200 if ok else 500,
+    )
