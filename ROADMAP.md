@@ -25,9 +25,9 @@
 - [x] **Suchwort- & Serien-Auto-Timer (`auto_timers.py`):** Regex-/Stichwort-Regeln (`auto_timers.json`) mit Vor-/Nachlauf, Konflikt-/Duplikatschutz & Auto-Scan bei EPG-Update.
 - [x] **Wiederkehrende Timer (`scheduler.py`):** Tägliche (`daily`) und wöchentliche (`weekly`) Timer-Wiederholung nach Aufnahmeabschluss.
 - [x] **Automatische Nachbearbeitung (`postprocess.py`):** Kodi/Jellyfin/Plex `.nfo`-Metadaten, FFmpeg-`.jpg`-Thumbnails, optionales Auto-`.mp4`-Remux & Speicher-Quotas (`enforce_disk_quota`).
-- [ ] **SAT>IP Standard-Port `554` ohne Root & `pids=`-Filter:** `AmbientCapabilities=CAP_NET_BIND_SERVICE` in `setup/lib/service.sh`, dynamische `pids=`/`addpids=`/`delpids=`-Unterstützung und Interop-Tests mit TVHeadend/Kodi.
-- [ ] **Visuelle EPG-Timeline, Konflikt-Vorschläge & Mediathek-UI:** Horizontale Mehrkanal-Zeitleiste, Ausweichvorschlag (Nachtwiederholung) bei Single-Tuner-Konflikt, Thumbnail-Galerie & verlustfreier Anfang/Ende-Schnitt auf `/recordings` sowie optionaler NAS-Export (SMB/NFS).
-- [ ] **Tuner-Prioritäten & Benachrichtigungen:** Konfigurierbare Vorrang-Matrix (*Timer / Web-UI / App-Proxy / SAT>IP*), Webhooks (`ntfy.sh` / Telegram / Home Assistant) und optionale MQTT-Bridge.
+- [x] **SAT>IP Standard-Port `554` ohne Root & `pids=`-Filter:** `AmbientCapabilities=CAP_NET_BIND_SERVICE` in `setup/lib/service.sh`, dynamische `pids=`/`addpids=`/`delpids=`-Unterstützung und Interop-Tests mit TVHeadend/Kodi.
+- [x] **Visuelle EPG-Timeline, Konflikt-Vorschläge & Mediathek-UI:** Horizontale Mehrkanal-Zeitleiste, Ausweichvorschlag (Nachtwiederholung) bei Single-Tuner-Konflikt, Thumbnail-Galerie & verlustfreier Anfang/Ende-Schnitt auf `/recordings` sowie optionaler NAS-Export (SMB/NFS).
+- [x] **Tuner-Prioritäten & Benachrichtigungen:** Konfigurierbare Vorrang-Matrix (*Timer / Web-UI / App-Proxy / SAT>IP*), Webhooks (`ntfy.sh` / Telegram / Home Assistant) und optionale MQTT-Bridge.
 
 ---
 
@@ -36,7 +36,7 @@
 - [x] **Live-Steuerung für den Virtuellen Dongle-Proxy:** Proxy Ein/Aus & Client-Trennung im `/system`-Tab.
 - [x] **Web-Update-UI & Optionales Login:** Git-Update-Prüfung, Start von `update.sh --yes` mit Aufnahmeschutz sowie optionaler Passwort-/Token-Schutz (`--password`, `WISI_UI_PASSWORD`).
 - [x] **Prometheus-Telemetrie (`GET /metrics`):** Export von Dongle-, Signal-, Stream-, Aufnahme-, Proxy-, SAT>IP-, Disk- und Temperatur-Werten.
-- [ ] **1-Klick-Diagnosepaket, GitHub Actions CI & Container/`.deb`:** Anonymisiertes `GET /api/diagnostics.zip`, automatische CI-Checks (`unittest`, `mypy`, `ruff`, `shellcheck`) sowie optionales Docker-Image mit `/dev/dri` VA-API-Passthrough.
+- [x] **1-Klick-Diagnosepaket, GitHub Actions CI & Container/`.deb`:** Anonymisiertes `GET /api/diagnostics.zip`, automatische CI-Checks (`unittest`, `mypy`, `ruff`, `shellcheck`), `scripts/build_deb.sh` sowie `Dockerfile`/`docker-compose.yml` mit `/dev/dri` VA-API-Passthrough.
 
 ---
 

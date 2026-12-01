@@ -1,0 +1,107 @@
+.epg-timeline {
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-subtle);
+  margin-top: 10px;
+}
+
+.epg-tl-inner {
+  min-width: 780px;
+  position: relative;
+}
+
+.epg-tl-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  border-bottom: 1px solid var(--border);
+  min-height: 44px;
+}
+
+.epg-tl-hdr {
+  background: var(--input-bg);
+  font-size: 0.74rem;
+  font-family: var(--mono);
+  color: var(--text-muted);
+  min-height: 30px;
+}
+
+.epg-tl-ch {
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #fff;
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+}
+
+.epg-tl-track {
+  position: relative;
+  overflow: hidden;
+  min-height: 44px;
+}
+
+.epg-tl-hdr .epg-tl-track {
+  min-height: 30px;
+}
+
+.epg-tl-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed hsla(215, 25%, 70%, 0.16);
+  padding: 6px 0 0 4px;
+}
+
+.epg-tl-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f97316;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.epg-tl-slot {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  background: var(--input-bg);
+  border: 1px solid hsla(215, 25%, 70%, 0.14);
+  border-radius: 5px;
+  padding: 3px 6px;
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.epg-tl-slot.is-live {
+  border-color: var(--primary);
+  background: hsla(212, 92%, 55%, 0.16);
+}
+
+.epg-tl-slot:hover {
+  border-color: #fff;
+}
+
+.epg-tl-slot strong {
+  font-size: 0.73rem;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.epg-tl-slot span {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  font-family: var(--mono);
+}

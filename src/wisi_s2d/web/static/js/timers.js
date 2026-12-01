@@ -80,6 +80,18 @@ async function createTimer() {
     const data = await res.json();
     showToast(data.message, data.success ? 'success' : 'error');
     if (data.success) { document.getElementById('timerTitleInput').value = ''; loadTimers(); }
+    else if (Array.isArray(data.alternatives) && data.alternatives.length > 0) {
+      const alt = data.alternatives[0];
+      if (confirm(`${data.message}\n\nAusweichtermin programmieren?\n${alt.title} (${alt.channel_name}, ${alt.start_str})`)) {
+        const altRes = await fetch('/api/timers', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prog_idx: alt.prog_idx, title: alt.title, start_time: alt.start_time, duration_minutes: alt.duration_minutes, repeat }),
+        });
+        const altData = await altRes.json();
+        showToast(altData.message, altData.success ? 'success' : 'error');
+        if (altData.success) loadTimers();
+      }
+    }
   } catch (err) {
     showToast('Timer-Fehler: ' + err, 'error');
   }

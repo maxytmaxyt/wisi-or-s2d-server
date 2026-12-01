@@ -22,6 +22,7 @@ from .auth import (
     sign_stream_token,
 )
 from .certs import ensure_server_cert, get_ca_der_bytes, get_ca_pem_bytes, get_cert_info
+from .diagnostics import build_diagnostics_zip
 from .pwa import (
     render_aasa_json,
     render_clip_page,
@@ -393,6 +394,9 @@ async def api_hls_live_playlist(request: Request) -> Response:
         and manager.active_service.prog_idx != prog_idx
     ):
         return Response("Geplante Timer-Aufnahme läuft auf einem anderen Kanal.", status_code=409)
+    allowed, prio_msg = manager.can_preempt("web_ui", prog_idx)
+    if not allowed and request.query_params.get("force", "0") != "1":
+        return Response(prio_msg, status_code=409)
 
     fmt = request.query_params.get("fmt", "ts").strip().lower()
     try:
@@ -460,3 +464,42 @@ async def api_hls_recording_segment(request: Request) -> Response:
     if seg_path is None:
         return Response("Segment nicht gefunden", status_code=404)
     return FileResponse(str(seg_path), media_type="video/mp2t", headers={"Cache-Control": "no-cache"})
+
+
+async def api_diagnostics_zip(request: Request) -> Response:
+    """Erstellt ein anonymisiertes Diagnose-ZIP (Logs, Status, redigierte Settings, Timer)."""
+    payload = await asyncio.to_thread(build_diagnostics_zip, manager)
+    return Response(
+        payload,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="wisi-s2d-diagnostics.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def api_notifications_test(request: Request) -> JSONResponse:
+    """Versendet eine Test-Benachrichtigung über konfigurierte Webhooks/Telegram/MQTT."""
+    results = await asyncio.to_thread(
+        manager.notifier.dispatch_sync,
+        "test_notification",
+        "WISI OR S2D Test",
+        "Testbenachrichtigung vom WISI OR S2D Control Center.",
+        {"source": "web_ui"},
+        True,
+    )
+    if not results:
+        return JSONResponse(
+            {"success": False, "message": "Kein Benachrichtigungskanal (Webhook/Telegram/MQTT) konfiguriert.", "results": {}},
+            status_code=400,
+        )
+    all_ok = any(isinstance(v, dict) and v.get("ok") for v in results.values())
+    return JSONResponse(
+        {
+            "success": all_ok,
+            "message": "Test-Benachrichtigung gesendet." if all_ok else "Zustellung fehlgeschlagen – Details prüfen.",
+            "results": results,
+        },
+        status_code=200 if all_ok else 502,
+    )

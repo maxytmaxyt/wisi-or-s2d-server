@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.pyo
+dist
+recordings
+usb_*.ts
+ffmpeg.exe
+ffmpeg-exe.zip
+uv.lock
+*.bundle

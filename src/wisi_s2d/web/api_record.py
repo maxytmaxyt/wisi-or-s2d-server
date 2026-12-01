@@ -14,6 +14,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 
 from ..core.decrypt import decrypt_ts_file
 from ..core.scan import SCAN_AUTO, SCAN_MANUAL, SCAN_NETWORK
+from .postprocess import export_recording_to_nas, generate_thumbnail, trim_recording
 from .state import manager
 from .streamer import RECORDINGS_DIR
 from .transcoder import _lower_process_priority, find_ffmpeg, find_vaapi_device
@@ -262,6 +263,63 @@ async def api_recording_delete(request: Request) -> JSONResponse:
     return JSONResponse({"success": ok, "message": msg}, status_code=200 if ok else 404)
 
 
+async def api_recording_thumb(request: Request) -> Response:
+    """Liefert ein Vorschaubild (.jpg) zur Aufnahme oder erzeugt es bei Bedarf via FFmpeg."""
+    filename = request.path_params.get("filename", "")
+    safe_name = os.path.basename(filename)
+    path = RECORDINGS_DIR / safe_name
+    if not path.is_file():
+        return Response("Aufnahme nicht gefunden", status_code=404)
+    thumb = path.with_suffix(".jpg")
+    if not thumb.is_file():
+        generated = await asyncio.to_thread(generate_thumbnail, path)
+        if generated is None or not generated.is_file():
+            return Response("Thumbnail nicht verfügbar", status_code=404)
+        thumb = generated
+    return FileResponse(str(thumb), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+
+
+async def api_recordings_trim(request: Request) -> JSONResponse:
+    """Schneidet eine Aufnahme verlustfrei am Anfang/Ende per FFmpeg (-c copy)."""
+    try:
+        body = await request.json()
+        filename = str(body.get("filename", "")).strip()
+        start_sec = float(body.get("start_sec", 0.0))
+        raw_end = body.get("end_sec")
+        end_sec = float(raw_end) if raw_end not in (None, "", 0, "0") else None
+        replace = bool(body.get("replace", False))
+    except Exception as exc:
+        return JSONResponse({"success": False, "message": f"Ungültige Parameter: {exc}"}, status_code=400)
+
+    safe_name = os.path.basename(filename)
+    rec_path = RECORDINGS_DIR / safe_name
+    if not rec_path.is_file():
+        return JSONResponse({"success": False, "message": "Datei nicht gefunden"}, status_code=404)
+    if manager.recording_active and manager.recording_path and manager.recording_path.resolve() == rec_path.resolve():
+        return JSONResponse({"success": False, "message": "Aktive Aufnahme kann nicht geschnitten werden"}, status_code=409)
+
+    ok, msg, out_path = await asyncio.to_thread(trim_recording, rec_path, start_sec, end_sec, replace)
+    return JSONResponse(
+        {"success": ok, "message": msg, "filename": out_path.name if out_path else ""},
+        status_code=200 if ok else 400,
+    )
+
+
+async def api_recordings_export(request: Request) -> JSONResponse:
+    """Exportiert eine Aufnahme (samt .nfo/.jpg) in das konfigurierte NAS-/SMB-/NFS-Verzeichnis."""
+    try:
+        body = await request.json()
+        filename = str(body.get("filename", "")).strip()
+        dest_dir = str(body.get("target_dir", "")).strip() or manager.settings_mgr.settings.nas_export_dir
+    except Exception as exc:
+        return JSONResponse({"success": False, "message": f"Ungültige Parameter: {exc}"}, status_code=400)
+
+    safe_name = os.path.basename(filename)
+    rec_path = RECORDINGS_DIR / safe_name
+    ok, msg = await asyncio.to_thread(export_recording_to_nas, rec_path, dest_dir)
+    return JSONResponse({"success": ok, "message": msg}, status_code=200 if ok else 400)
+
+
 async def api_recordings_decrypt(request: Request) -> JSONResponse:
     """Entschlüsselt eine ausgewählte .ts-Datei (AES-128-ECB) im Aufnahme-Verzeichnis."""
     try:
@@ -320,7 +378,25 @@ async def api_timers_create(request: Request) -> JSONResponse:
         duration_minutes=duration_minutes,
         repeat=repeat,
     )
-    return JSONResponse({"success": ok, "message": msg, "timer": entry.to_dict() if entry else None})
+    alternatives: list[dict[str, object]] = []
+    if not ok and "Zeitkonflikt" in msg:
+        alternatives = await asyncio.to_thread(
+            manager.scheduler.find_conflict_alternatives,
+            prog_idx,
+            title,
+            duration_minutes,
+            start_time,
+        )
+    return JSONResponse(
+        {
+            "success": ok,
+            "message": msg,
+            "timer": entry.to_dict() if entry else None,
+            "conflict": bool(not ok and "Zeitkonflikt" in msg),
+            "alternatives": alternatives,
+        },
+        status_code=409 if (not ok and "Zeitkonflikt" in msg) else 200,
+    )
 
 
 async def api_timers_delete(request: Request) -> JSONResponse:

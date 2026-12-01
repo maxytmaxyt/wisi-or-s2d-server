@@ -60,6 +60,8 @@ async function loadServerSettings() {
     setChk('cfgAutoMp4', s.auto_remux_mp4);
     setChk('cfgQuotaCleanup', s.quota_auto_cleanup);
     const gb = document.getElementById('cfgMinFreeGb'); if (gb) gb.value = s.min_free_gb ?? 1.0;
+    const nas = document.getElementById('cfgNasDir'); if (nas) nas.value = s.nas_export_dir || '';
+    setChk('cfgNasAuto', s.nas_auto_export);
   } catch (e) {}
 }
 
@@ -70,6 +72,8 @@ async function saveServerSettings() {
     auto_remux_mp4: !!document.getElementById('cfgAutoMp4')?.checked,
     quota_auto_cleanup: !!document.getElementById('cfgQuotaCleanup')?.checked,
     min_free_gb: parseFloat(document.getElementById('cfgMinFreeGb')?.value || '1.0'),
+    nas_export_dir: document.getElementById('cfgNasDir')?.value.trim() || '',
+    nas_auto_export: !!document.getElementById('cfgNasAuto')?.checked,
   };
   const pw = document.getElementById('cfgUiPassword')?.value || '';
   if (pw) payload.new_password = pw;

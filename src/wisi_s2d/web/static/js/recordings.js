@@ -14,20 +14,23 @@ async function loadRecordings() {
     }
     div.innerHTML = data.recordings.map(r => `
       <div class="item-row">
-        <div style="min-width:0;">
-          <div class="item-row-title">
-            <span class="tag ${r.is_mp4 ? 'fta' : 'neutral'}">${r.is_mp4 ? 'MP4' : 'TS'}</span>
-            <span>${escapeHtml(r.filename)}</span>
+        <div class="rec-meta-wrap">
+          <img class="rec-thumb" loading="lazy" alt="" src="/api/recordings/thumb/${encodeURIComponent(r.filename)}" onerror="this.style.display='none'">
+          <div style="min-width:0;">
+            <div class="item-row-title">
+              <span class="tag ${r.is_mp4 ? 'fta' : 'neutral'}">${r.is_mp4 ? 'MP4' : 'TS'}</span>
+              <span>${escapeHtml(r.filename)}</span>
+            </div>
+            <div class="item-row-sub">${escapeHtml(r.size_mb)} MB · ${escapeHtml(r.created)}${r.has_nfo ? ' · NFO' : ''}</div>
           </div>
-          <div class="item-row-sub">${escapeHtml(r.size_mb)} MB · ${escapeHtml(r.created)}</div>
         </div>
         <div class="item-row-actions">
           <button class="primary sm" data-rec-action="play" data-filename="${escapeHtml(r.filename)}">Abspielen</button>
-          ${!r.is_mp4 && ffmpegAvailable ? `<button class="secondary sm" data-rec-action="convert" data-filename="${escapeHtml(r.filename)}">In MP4 wandeln</button>` : ''}
-          ${!r.is_mp4 ? `<button class="secondary sm" data-rec-action="decrypt" data-filename="${escapeHtml(r.filename)}">Entschlüsseln</button>` : ''}
-          <a href="/api/recordings/${encodeURIComponent(r.filename)}" download style="text-decoration:none;">
-            <button type="button" class="secondary sm">Download</button>
-          </a>
+          ${!r.is_mp4 && ffmpegAvailable ? `<button class="secondary sm" data-rec-action="convert" data-filename="${escapeHtml(r.filename)}">MP4</button>` : ''}
+          ${ffmpegAvailable ? `<button class="secondary sm" data-rec-action="trim" data-filename="${escapeHtml(r.filename)}">Schnitt</button>` : ''}
+          ${!r.is_mp4 ? `<button class="secondary sm" data-rec-action="decrypt" data-filename="${escapeHtml(r.filename)}">Entschl.</button>` : ''}
+          <button class="secondary sm" data-rec-action="export" data-filename="${escapeHtml(r.filename)}">NAS</button>
+          <a href="/api/recordings/${encodeURIComponent(r.filename)}" download style="text-decoration:none;"><button type="button" class="secondary sm">Download</button></a>
           <button class="danger sm" data-rec-action="delete" data-filename="${escapeHtml(r.filename)}">Löschen</button>
         </div>
       </div>`).join('');
@@ -101,7 +104,9 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!filename) return;
       if (action === 'play') window.location.href = '/?play_rec=' + encodeURIComponent(filename);
       else if (action === 'convert') convertRecordingToMp4(filename, btn);
+      else if (action === 'trim' && typeof trimRecordingPrompt === 'function') trimRecordingPrompt(filename);
       else if (action === 'decrypt') decryptRecording(filename, btn);
+      else if (action === 'export' && typeof exportRecordingToNas === 'function') exportRecordingToNas(filename, btn);
       else if (action === 'delete') deleteRecording(filename);
     });
   }

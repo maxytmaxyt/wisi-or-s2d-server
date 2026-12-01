@@ -217,18 +217,21 @@ async def api_stream_video(request: Request) -> Response:
         return Response("Ungültiger prog_idx", status_code=400)
 
     force_param = request.query_params.get("force", "0")
-    if (
-        manager.active_timer_id
-        and manager.recording_active
-        and manager.active_service
-        and manager.active_service.prog_idx != prog_idx
-        and force_param != "1"
-    ):
-        return Response(
-            f"Geplante Timer-Aufnahme läuft auf {manager.active_service.name}. "
-            "Timer/Aufnahme zuerst stoppen oder mit force=1 überschreiben.",
-            status_code=409,
-        )
+    if force_param != "1":
+        if (
+            manager.active_timer_id
+            and manager.recording_active
+            and manager.active_service
+            and manager.active_service.prog_idx != prog_idx
+        ):
+            return Response(
+                f"Geplante Timer-Aufnahme läuft auf {manager.active_service.name}. "
+                "Timer/Aufnahme zuerst stoppen oder mit force=1 überschreiben.",
+                status_code=409,
+            )
+        allowed, prio_msg = manager.can_preempt("web_ui", prog_idx)
+        if not allowed:
+            return Response(f"{prio_msg} Mit ?force=1 überschreiben.", status_code=409)
 
     if not (manager.active_service and manager.active_service.prog_idx == prog_idx and manager.stream_thread and manager.stream_thread.is_alive()):
         ok = await asyncio.to_thread(manager.start_stream, prog_idx)

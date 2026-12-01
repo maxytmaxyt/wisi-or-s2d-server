@@ -23,8 +23,8 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     },
     "epg": {
         "title": "WISI OR S2D – EPG",
-        "css": (*_BASE_CSS, "epg.css", "channels.css"),
-        "js": (*_BASE_JS, "epg.js", "epg_schedule.js", "epg_detail.js"),
+        "css": (*_BASE_CSS, "epg.css", "epg_timeline.css", "channels.css"),
+        "js": (*_BASE_JS, "epg.js", "epg_timeline.js", "epg_schedule.js", "epg_detail.js"),
     },
     "tuner": {
         "title": "WISI OR S2D – Tuner & Suchlauf",
@@ -34,12 +34,12 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "recordings": {
         "title": "WISI OR S2D – Aufnahmen & Timer",
         "css": (*_BASE_CSS, "forms.css", "recordings.css"),
-        "js": (*_BASE_JS, "recordings.js", "timers.js", "auto_timers.js"),
+        "js": (*_BASE_JS, "recordings.js", "recordings_media.js", "timers.js", "auto_timers.js"),
     },
     "system": {
         "title": "WISI OR S2D – System & Diagnose",
         "css": (*_BASE_CSS, "forms.css", "system.css"),
-        "js": (*_BASE_JS, "system.js", "system_admin.js"),
+        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js"),
     },
 }
 
@@ -68,6 +68,7 @@ def render_page(page_key: str) -> str:
         content = content.replace("{{REC_EXTRA_PANELS}}", _read_tpl("partials/rec_auto_timers.html"))
     elif page_key == "system":
         content = content.replace("{{SYS_CONTROLS}}", _read_tpl("partials/sys_controls.html"))
+        content = content.replace("{{SYS_PRIORITY_NOTIFY}}", _read_tpl("partials/sys_priority_notify.html"))
 
     css_files: tuple[str, ...] = cfg["css"]  # type: ignore[assignment]
     js_files: tuple[str, ...] = cfg["js"]  # type: ignore[assignment]

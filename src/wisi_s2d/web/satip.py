@@ -134,6 +134,67 @@ def match_service_for_satip(
     return services[0] if services else None
 
 
+def _parse_pid_tokens(raw_val: str) -> tuple[str, set[int]]:
+    """Parst ein SAT>IP-PID-Argument ('all', 'none' oder '0,17,100,101')."""
+    text = raw_val.strip().lower()
+    if text == "all":
+        return "all", set()
+    if text == "none" or not text:
+        return "none", set()
+    pids: set[int] = set()
+    for part in text.split(","):
+        p = part.strip()
+        if p.isdigit():
+            val = int(p)
+            if 0 <= val <= 8191:
+                pids.add(val)
+    return "set", pids
+
+
+def apply_satip_pid_params(current: set[int] | None, uri: str) -> set[int] | None:
+    """Aktualisiert aktives PID-Set (`None` = alle PIDs) anhand pids=/addpids=/delpids=."""
+    parsed = urlparse(uri)
+    qs = parse_qs(parsed.query)
+    next_pids = None if current is None else set(current)
+
+    if "pids" in qs:
+        mode, vals = _parse_pid_tokens(qs["pids"][-1])
+        next_pids = None if mode == "all" else (set() if mode == "none" else vals)
+
+    if "addpids" in qs:
+        mode, vals = _parse_pid_tokens(qs["addpids"][-1])
+        if mode == "all":
+            next_pids = None
+        elif next_pids is not None:
+            next_pids.update(vals)
+
+    if "delpids" in qs:
+        mode, vals = _parse_pid_tokens(qs["delpids"][-1])
+        if mode == "all":
+            next_pids = set()
+        elif next_pids is not None:
+            next_pids.difference_update(vals)
+
+    return next_pids
+
+
+def filter_ts_packets_by_pids(chunk: bytes, allowed_pids: set[int] | None) -> bytes:
+    """Filtert 188-Byte MPEG-TS-Pakete anhand der erlaubten SAT>IP-PIDs."""
+    if allowed_pids is None:
+        return chunk
+    if not allowed_pids:
+        return b""
+    limit = len(chunk) - (len(chunk) % TS_PKT_SIZE)
+    out = bytearray()
+    for off in range(0, limit, TS_PKT_SIZE):
+        if chunk[off] != 0x47:
+            continue
+        pid = ((chunk[off + 1] & 0x1F) << 8) | chunk[off + 2]
+        if pid in allowed_pids:
+            out.extend(chunk[off : off + TS_PKT_SIZE])
+    return bytes(out)
+
+
 @dataclass
 class _RtspSession:
     session_id: str
@@ -142,6 +203,7 @@ class _RtspSession:
     client_ip: str = ""
     client_rtp_port: int = 0
     service: ServiceEntry | None = None
+    active_pids: set[int] | None = None
     stop_event: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
 
@@ -264,7 +326,9 @@ class SatIpServer:
                     "session_id": s.session_id,
                     "client_ip": s.client_ip,
                     "channel": s.service.name if s.service else "",
+                    "prog_idx": s.service.prog_idx if s.service else 0,
                     "interleaved": s.interleaved,
+                    "pids": "all" if s.active_pids is None else sorted(s.active_pids),
                 }
                 for s in self._sessions.values()
                 if not s.stop_event.is_set()
@@ -391,6 +455,7 @@ class SatIpServer:
                             ports = part.split("=", 1)[1].split("-")[0]
                             client_rtp = int(ports)
                     svc = match_service_for_satip(self.manager.channels, self.manager.services, uri)
+                    init_pids = apply_satip_pid_params(None, uri)
                     session = _RtspSession(
                         session_id=sid,
                         ssrc=ssrc,
@@ -398,6 +463,7 @@ class SatIpServer:
                         client_ip=client_ip,
                         client_rtp_port=client_rtp,
                         service=svc,
+                        active_pids=init_pids,
                     )
                     with self._lock:
                         self._sessions[sid] = session
@@ -417,11 +483,12 @@ class SatIpServer:
                     if svc is None or not self.manager.is_connected():
                         self._send_rtsp(conn, "503 Service Unavailable", cseq)
                         continue
-                    active_svc = self.manager.active_service
-                    if self.manager.recording_active and (active_svc is None or active_svc.prog_idx != svc.prog_idx):
+                    allowed, _reason = self.manager.can_preempt("satip", svc.prog_idx)
+                    if not allowed:
                         self._send_rtsp(conn, "453 Not Enough Bandwidth", cseq)
                         continue
                     sess.service = svc
+                    sess.active_pids = apply_satip_pid_params(sess.active_pids, uri)
                     self._send_rtsp(conn, "200 OK", cseq, {"Session": sess.session_id, "RTP-Info": f"url={uri}"})
                     if sess.thread is None or not sess.thread.is_alive():
                         sess.thread = threading.Thread(
@@ -471,7 +538,10 @@ class SatIpServer:
                     continue
                 if not chunk:
                     break
-                carry.extend(chunk)
+                filtered = filter_ts_packets_by_pids(chunk, sess.active_pids)
+                if not filtered:
+                    continue
+                carry.extend(filtered)
                 max_payload = RTP_MAX_TS_PACKETS * TS_PKT_SIZE
                 while len(carry) >= max_payload:
                     payload = bytes(carry[:max_payload])

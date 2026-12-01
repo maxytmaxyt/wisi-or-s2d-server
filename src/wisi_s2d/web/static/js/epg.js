@@ -67,6 +67,7 @@ function renderEpg() {
       </div>`);
   }
   grid.innerHTML = cards.length > 0 ? cards.join('') : '<p class="empty-msg">Keine passenden Sendungen gefunden.</p>';
+  if (typeof epgViewMode !== 'undefined' && epgViewMode === 'timeline' && typeof renderEpgTimeline === 'function') renderEpgTimeline();
 }
 
 async function refreshEpg() {

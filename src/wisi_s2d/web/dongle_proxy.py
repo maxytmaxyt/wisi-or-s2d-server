@@ -405,6 +405,10 @@ class DongleProxyServer:
         if prefix == 0xF6 and opcode == 0x03:
             mode = inline[3]
             req_prog_idx = struct.unpack_from(">I", inline, 4)[0] if mode in (0x02, 0x04) else 0
+            allowed_prio, prio_reason = self.manager.can_preempt("app_proxy", req_prog_idx)
+            if not allowed_prio:
+                log.info("App-Tune 0x%08X abgelehnt – %s", req_prog_idx, prio_reason)
+                return bytes([0xF6, 0x03, 0x00, 0x00])[:data_len].ljust(data_len, b"\x00") + usbs_ok
             if self.manager.recording_active:
                 rec_prog = self.manager.active_service.prog_idx if self.manager.active_service else -1
                 if req_prog_idx != rec_prog:

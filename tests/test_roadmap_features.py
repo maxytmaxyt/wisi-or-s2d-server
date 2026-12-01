@@ -41,10 +41,12 @@ async def _asgi_request(
 ) -> tuple[int, dict[str, str], bytes]:
     path, _, qs = target.partition("?")
     sent = False
+    disconnect_ev = asyncio.Event()
 
     async def receive() -> dict[str, object]:
         nonlocal sent
         if sent:
+            await disconnect_ev.wait()
             return {"type": "http.disconnect"}
         sent = True
         return {"type": "http.request", "body": body, "more_body": False}
@@ -75,7 +77,10 @@ async def _asgi_request(
         "client": ("127.0.0.1", 12345),
         "server": ("127.0.0.1", 8888),
     }
-    await app(scope, receive, send)
+    try:
+        await app(scope, receive, send)
+    finally:
+        disconnect_ev.set()
     return status, resp_headers, b"".join(chunks)
 
 
@@ -651,6 +656,265 @@ class RoadmapFeatureTests(unittest.TestCase):
             prepare_mod.prepare_channel(None, threading.RLock(), svc, fast=True)  # type: ignore[arg-type]
         self.assertEqual(calls, ["0x03 prepare", "0x02 signal"])
         sleep_mock.assert_not_called()
+
+    def test_satip_pid_filter_and_interop(self) -> None:
+        import queue
+        import socket
+        import struct
+        import time
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.web.satip import SatIpServer, apply_satip_pid_params, filter_ts_packets_by_pids
+        from wisi_s2d.web.streamer import DongleManager
+
+        self.assertIsNone(apply_satip_pid_params(None, "rtsp://h/?pids=all"))
+        pids = apply_satip_pid_params(None, "rtsp://h/?pids=0,100")
+        self.assertEqual(pids, {0, 100})
+        pids = apply_satip_pid_params(pids, "rtsp://h/?addpids=101,102&delpids=100")
+        self.assertEqual(pids, {0, 101, 102})
+
+        def _pkt(pid: int) -> bytes:
+            return bytes([0x47, 0x40 | ((pid >> 8) & 0x1F), pid & 0xFF, 0x10]) + b"\xaa" * 184
+
+        raw_chunk = _pkt(0) + _pkt(100) + _pkt(101) + _pkt(999)
+        filtered = filter_ts_packets_by_pids(raw_chunk, pids)
+        self.assertEqual(len(filtered), 2 * 188)
+        kept_pids = [((filtered[i + 1] & 0x1F) << 8) | filtered[i + 2] for i in range(0, len(filtered), 188)]
+        self.assertEqual(kept_pids, [0, 101])
+
+        dm = DongleManager()
+        dm.services = [ServiceEntry(pat_index=0, prog_idx=0x4011, service_id=101, name="ZDF HD")]
+        srv = SatIpServer(dm, bind_host="127.0.0.1", rtsp_port=0, fallback_rtsp_port=-1, enable_ssdp=False)
+        self.assertTrue(srv.start())
+        ts_q: queue.Queue[bytes] = queue.Queue()
+        ts_q.put((_pkt(0) + _pkt(100) + _pkt(101)) * 4)
+        try:
+            with (
+                patch.object(dm, "is_connected", return_value=True),
+                patch.object(dm, "start_stream", return_value=True),
+                patch.object(dm, "subscribe_client", return_value=ts_q),
+                patch.object(dm, "unsubscribe_client"),
+            ):
+                with socket.create_connection(("127.0.0.1", srv.rtsp_port), timeout=3.0) as cli:
+                    def _rtsp(req: str) -> str:
+                        cli.sendall(req.encode("utf-8"))
+                        buf = b""
+                        while b"\r\n\r\n" not in buf:
+                            buf += cli.recv(4096)
+                        return buf.decode("utf-8")
+
+                    self.assertIn("200 OK", _rtsp("OPTIONS rtsp://127.0.0.1/ RTSP/1.0\r\nCSeq: 1\r\n\r\n"))
+                    self.assertIn("m=video 0 RTP/AVP 33", _rtsp("DESCRIBE rtsp://127.0.0.1/ RTSP/1.0\r\nCSeq: 2\r\n\r\n"))
+                    setup_resp = _rtsp(
+                        "SETUP rtsp://127.0.0.1/?prog_idx=0x4011&pids=0,100 RTSP/1.0\r\nCSeq: 3\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n"
+                    )
+                    sess_id = [ln.split(":", 1)[1].split(";")[0].strip() for ln in setup_resp.splitlines() if ln.lower().startswith("session:")][0]
+                    play_resp = _rtsp(f"PLAY rtsp://127.0.0.1/?addpids=101&delpids=100 RTSP/1.0\r\nCSeq: 4\r\nSession: {sess_id}\r\n\r\n")
+                    self.assertIn("200 OK", play_resp)
+                    time.sleep(0.1)
+                    raw_rtp = cli.recv(8192)
+                    self.assertTrue(raw_rtp.startswith(b"$"))
+                    plen = struct.unpack(">H", raw_rtp[2:4])[0]
+                    ts_payload = raw_rtp[16 : 4 + plen]
+                    recv_pids = [((ts_payload[i + 1] & 0x1F) << 8) | ts_payload[i + 2] for i in range(0, len(ts_payload), 188)]
+                    self.assertIn(101, recv_pids)
+                    self.assertNotIn(100, recv_pids)
+                    cli.sendall(f"TEARDOWN rtsp://127.0.0.1/ RTSP/1.0\r\nCSeq: 5\r\nSession: {sess_id}\r\n\r\n".encode())
+        finally:
+            srv.stop()
+
+    def test_conflict_alternatives_trim_thumb_and_nas_export(self) -> None:
+        from datetime import datetime, timedelta
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.web import scheduler
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rec_dir = tmp_path / "recs"
+            nas_dir = tmp_path / "nas_share"
+            rec_dir.mkdir()
+
+            sample_rec = rec_dir / "Film_Test.ts"
+            sample_rec.write_bytes(b"TSDATA" * 100)
+            sample_rec.with_suffix(".nfo").write_text("<movie/>", encoding="utf-8")
+            thumb_jpg = sample_rec.with_suffix(".jpg")
+            thumb_jpg.write_bytes(b"\xff\xd8\xff\xe0FAKEJPEG")
+
+            def fake_ff(cmd, **_kw):
+                out_file = Path(cmd[-1])
+                out_file.write_bytes(b"CUTTS" * 40)
+                return type("R", (), {"returncode": 0, "stderr": ""})()
+
+            with (
+                patch.object(scheduler, "RECORDINGS_DIR", rec_dir),
+                patch("wisi_s2d.web.api_record.RECORDINGS_DIR", rec_dir),
+                patch("wisi_s2d.web.postprocess.find_ffmpeg", return_value="ffmpeg"),
+                patch("wisi_s2d.web.postprocess.subprocess.run", side_effect=fake_ff),
+            ):
+                st_t, _, raw_t = _http_call("GET", "/api/recordings/thumb/Film_Test.ts")
+                self.assertEqual(st_t, 200)
+                self.assertTrue(raw_t.startswith(b"\xff\xd8\xff"))
+
+                st_trim, _, raw_trim = _http_call(
+                    "POST",
+                    "/api/recordings/trim",
+                    body=json.dumps({"filename": "Film_Test.ts", "start_sec": 10, "end_sec": 120}).encode(),
+                    headers=[(b"content-type", b"application/json")],
+                )
+                self.assertEqual(st_trim, 200)
+                self.assertEqual(json.loads(raw_trim.decode())["filename"], "Film_Test_cut.ts")
+                self.assertTrue((rec_dir / "Film_Test_cut.ts").is_file())
+
+                ok_nas, _, _ = (
+                    *_http_call(
+                        "POST",
+                        "/api/recordings/export",
+                        body=json.dumps({"filename": "Film_Test.ts", "target_dir": str(nas_dir)}).encode(),
+                        headers=[(b"content-type", b"application/json")],
+                    ),
+                )
+                self.assertEqual(ok_nas, 200)
+                self.assertTrue((nas_dir / "Film_Test.ts").is_file())
+                self.assertTrue((nas_dir / "Film_Test.nfo").is_file())
+                self.assertTrue((nas_dir / "Film_Test.jpg").is_file())
+
+        # Single-Tuner Konflikt -> Ausweich-Wiederholung
+        svc = ServiceEntry(pat_index=0, prog_idx=0x40B7, service_id=19991, name="ARD HD")
+        orig_services = list(manager.ch_mgr.services)
+        orig_epg = manager.ch_mgr.epg_data.get(19991)
+        now_dt = datetime.now()
+        prime_dt = now_dt + timedelta(hours=2)
+        night_dt = now_dt + timedelta(hours=6)
+        created_ids: list[str] = []
+        try:
+            manager.ch_mgr.services.append(svc)
+            manager.ch_mgr.epg_data[19991] = [
+                {"event_id": 10, "title": "Tatort: Nachtzug", "date": night_dt.strftime("%Y-%m-%d"), "time": night_dt.strftime("%H:%M"), "duration": "01:30"},
+            ]
+            st1, _, d1 = _http_call(
+                "POST",
+                "/api/timers",
+                body=json.dumps({"prog_idx": 0x40B7, "title": "Block", "start_time": prime_dt.timestamp(), "duration_minutes": 60}).encode(),
+                headers=[(b"content-type", b"application/json")],
+            )
+            self.assertEqual(st1, 200)
+            t_block = json.loads(d1.decode())["timer"]
+            if t_block:
+                created_ids.append(t_block["id"])
+
+            st_conf, _, raw_conf = _http_call(
+                "POST",
+                "/api/timers",
+                body=json.dumps({"prog_idx": 0x40B7, "title": "Tatort: Nachtzug", "start_time": prime_dt.timestamp() + 600, "duration_minutes": 60}).encode(),
+                headers=[(b"content-type", b"application/json")],
+            )
+            self.assertEqual(st_conf, 409)
+            conf_json = json.loads(raw_conf.decode())
+            self.assertTrue(conf_json["conflict"])
+            self.assertGreaterEqual(len(conf_json["alternatives"]), 1)
+            self.assertIn("Tatort", conf_json["alternatives"][0]["title"])
+        finally:
+            for tid in created_ids:
+                manager.delete_timer(tid)
+            manager.ch_mgr.services = orig_services
+            if orig_epg is None:
+                manager.ch_mgr.epg_data.pop(19991, None)
+            else:
+                manager.ch_mgr.epg_data[19991] = orig_epg
+
+    def test_tuner_priority_notifications_mqtt_and_diagnostics_zip(self) -> None:
+        import io
+        import socket
+        import threading
+        import zipfile
+        from wisi_s2d.web import log_buffer
+        from wisi_s2d.web.notifications import build_mqtt_connect_packet, build_mqtt_publish_packet, publish_mqtt_messages
+
+        # Tuner-Priorität: Web-UI vor App-Proxy umschalten
+        orig_prio = list(manager.settings_mgr.settings.tuner_priority)
+        orig_thread = manager.engine.stream_thread
+        orig_svc = manager.engine.active_service
+        try:
+            manager.settings_mgr.settings.tuner_priority = ["timer", "web_ui", "app_proxy", "satip"]
+            fake_t = threading.Thread(target=lambda: None)
+            fake_t.start()
+            fake_t.join()
+            with patch.object(manager.engine, "stream_thread", type("T", (), {"is_alive": staticmethod(lambda: True)})()):
+                q = manager.subscribe_client()
+                try:
+                    allowed, reason = manager.can_preempt("app_proxy", target_prog_idx=999)
+                    self.assertFalse(allowed)
+                    self.assertIn("Web-UI", reason)
+                finally:
+                    manager.unsubscribe_client(q)
+        finally:
+            manager.settings_mgr.settings.tuner_priority = orig_prio
+            manager.engine.stream_thread = orig_thread
+            manager.engine.active_service = orig_svc
+
+        # MQTT v3.1.1 Pakete + lokaler TCP-Broker-Empfang
+        self.assertTrue(build_mqtt_connect_packet(username="u", password="p").startswith(b"\x10"))
+        self.assertTrue(build_mqtt_publish_packet("wisi_s2d/state", b'{"ok":1}').startswith(b"\x31"))
+
+        received_mqtt = bytearray()
+        srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv_sock.bind(("127.0.0.1", 0))
+        srv_sock.listen(1)
+        port = srv_sock.getsockname()[1]
+
+        def _fake_broker() -> None:
+            conn, _ = srv_sock.accept()
+            with conn:
+                conn.recv(512)
+                conn.sendall(b"\x20\x02\x00\x00")  # CONNACK accepted
+                while True:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    received_mqtt.extend(chunk)
+
+        bt = threading.Thread(target=_fake_broker, daemon=True)
+        bt.start()
+        ok_mq, _ = publish_mqtt_messages("127.0.0.1", port, [("wisi_s2d/state", '{"ok":true}', True)])
+        bt.join(timeout=2.0)
+        srv_sock.close()
+        self.assertTrue(ok_mq)
+        self.assertIn(b"wisi_s2d/state", received_mqtt)
+
+        # Diagnose-ZIP & Secret-Anonymisierung
+        orig_token = manager.settings_mgr.settings.api_token
+        orig_tg = manager.settings_mgr.settings.notify_telegram_bot_token
+        orig_wh = manager.settings_mgr.settings.notify_webhook_url
+        try:
+            manager.settings_mgr.settings.api_token = "super-secret-api-token"
+            manager.settings_mgr.settings.notify_telegram_bot_token = "123456:ABC_SecretBotToken"
+            manager.settings_mgr.settings.notify_webhook_url = "https://ntfy.sh/secret-topic"
+            log_buffer.ring_handler.emit(
+                __import__("logging").LogRecord("wisi.test", 20, "", 1, "url=/api/hls/1?st=tok123 bot999999:XYZSecretBot12345", (), None)
+            )
+            st_z, hdrs_z, raw_z = _http_call("GET", "/api/diagnostics.zip")
+            self.assertEqual(st_z, 200)
+            self.assertIn("application/zip", hdrs_z.get("content-type", ""))
+            with zipfile.ZipFile(io.BytesIO(raw_z), "r") as zf:
+                names = set(zf.namelist())
+                self.assertEqual(names, {"status.json", "system_env.json", "settings_redacted.json", "timers.json", "auto_timers.json", "logs.txt"})
+                settings_red = zf.read("settings_redacted.json").decode("utf-8")
+                self.assertNotIn("super-secret-api-token", settings_red)
+                self.assertNotIn("ABC_SecretBotToken", settings_red)
+                self.assertNotIn("ntfy.sh/secret-topic", settings_red)
+                logs_txt = zf.read("logs.txt").decode("utf-8")
+                self.assertNotIn("tok123", logs_txt)
+                self.assertNotIn("XYZSecretBot12345", logs_txt)
+        finally:
+            manager.settings_mgr.settings.api_token = orig_token
+            manager.settings_mgr.settings.notify_telegram_bot_token = orig_tg
+            manager.settings_mgr.settings.notify_webhook_url = orig_wh
+
+        root = Path(__file__).resolve().parents[1]
+        self.assertTrue((root / "Dockerfile").is_file())
+        self.assertTrue((root / ".github" / "workflows" / "ci.yml").is_file())
+        self.assertIn("CAP_NET_BIND_SERVICE", (root / "setup" / "lib" / "service.sh").read_text(encoding="utf-8"))
+        self.assertNotIn(b"\r\n", (root / "scripts" / "build_deb.sh").read_bytes())
+        self.assertLessEqual(len((root / "scripts" / "build_deb.sh").read_text(encoding="utf-8").splitlines()), 125)
 
 
 if __name__ == "__main__":

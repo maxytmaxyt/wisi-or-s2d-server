@@ -44,6 +44,8 @@ WorkingDirectory=$REPO_DIR
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=$REPO_DIR/src
 ExecStart=$VENV_DIR/bin/python -m wisi_s2d.cli.ui --host 0.0.0.0 --port 8888 --no-browser --auto-connect
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=always
 RestartSec=5
 StandardOutput=journal

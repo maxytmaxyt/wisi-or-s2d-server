@@ -15,7 +15,7 @@ from wisi_s2d.core.scan import (
     parse_dongle_info_phase2,
     parse_dongle_info_phase3,
 )
-from wisi_s2d.web.app import _HTML_PAGE, app
+from wisi_s2d.web.app import app
 from wisi_s2d.web.streamer import DongleManager
 
 

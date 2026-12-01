@@ -21,6 +21,7 @@ from .auto_timers import AutoTimerManager
 from .channels_mgr import ChannelManager
 from .dongle_proxy import DongleProxyServer
 from .hls import HlsManager
+from .notifications import NotificationManager
 from .playlist import generate_m3u_playlist
 from .satip import SatIpServer
 from .scanner import TunerScanner
@@ -61,6 +62,7 @@ class DongleManager:
 
         # Subsysteme
         self.settings_mgr = SettingsManager()
+        self.notifier = NotificationManager(self)
         self.ch_mgr = ChannelManager(self)
         self.scheduler = RecordingScheduler(self)
         self.auto_timers = AutoTimerManager(self)
@@ -131,6 +133,39 @@ class DongleManager:
         if self.satip_server is None:
             return {"running": False, "rtsp_port": 0, "ssdp_active": False, "active_sessions": 0, "sessions": [], "rtp_packets": 0, "last_error": ""}
         return self.satip_server.get_status()
+
+    def get_active_tuner_consumer(self) -> tuple[str, int]:
+        """Liefert (aktueller_verbraucher, aktiver_prog_idx) für die Tuner-Prioritätsmatrix."""
+        active_prog = self.active_service.prog_idx if self.active_service else 0
+        if self.recording_active:
+            return "timer", active_prog
+        if self.is_satip_streaming() and self.satip_server is not None:
+            sessions = self.satip_server.get_status().get("sessions", [])
+            sat_prog = int(sessions[0].get("prog_idx", 0)) if sessions else active_prog
+            return "satip", sat_prog
+        proxy_st = self.get_dongle_proxy_status()
+        if proxy_st.get("streaming"):
+            return "app_proxy", int(proxy_st.get("prog_idx", 0))
+        if self.stream_thread and self.stream_thread.is_alive():
+            with self.engine.stream_clients_lock:
+                if self.engine.stream_clients:
+                    return "web_ui", active_prog
+        return "", 0
+
+    def can_preempt(self, requester: str, target_prog_idx: int = 0) -> tuple[bool, str]:
+        """Prüft anhand der Prioritätsmatrix, ob `requester` den Tuner übernehmen darf."""
+        current, cur_prog = self.get_active_tuner_consumer()
+        if not current or current == requester:
+            return True, ""
+        if target_prog_idx and cur_prog and target_prog_idx == cur_prog:
+            return True, ""
+        prio = self.settings_mgr.settings.tuner_priority
+        req_rank = prio.index(requester) if requester in prio else 99
+        cur_rank = prio.index(current) if current in prio else 99
+        if req_rank <= cur_rank:
+            return True, ""
+        labels = {"timer": "Timer-Aufnahme", "app_proxy": "App-Proxy", "satip": "SAT>IP", "web_ui": "Web-UI"}
+        return False, f"Tuner durch höhere Priorität belegt ({labels.get(current, current)})."
 
     # -------------------------------------------------------------------------
     # Delegierte Eigenschaften & Methoden (Kanäle & EPG)
@@ -343,6 +378,7 @@ class DongleManager:
         self._signal_thread = threading.Thread(target=self._signal_monitor_loop, daemon=True)
         self._signal_thread.start()
         self.ch_mgr.start_idle_epg_crawler()
+        self.notifier.notify("dongle_connected", "Dongle verbunden", f"Verbunden mit {self.ip}")
 
         return True, "Erfolgreich verbunden"
 
@@ -363,6 +399,7 @@ class DongleManager:
 
     def _trigger_auto_reconnect(self) -> None:
         """Startet bei Verbindungsabbruch im 24/7-Betrieb eine Hintergrund-Wiederverbindung."""
+        self.notifier.notify("dongle_disconnected", "Dongle getrennt", f"Verbindung zu {self.ip} verloren")
         self._disconnect_preserve_mode()
         if not self.auto_reconnect or self._manual_disconnect:
             return

@@ -6,7 +6,7 @@ optionaler Passwortschutz) atomar in recordings/settings.json.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import hashlib
 import hmac
 import json
@@ -21,6 +21,24 @@ from .scheduler import RECORDINGS_DIR
 log = logging.getLogger("wisi.settings")
 
 SETTINGS_FILE = RECORDINGS_DIR / "settings.json"
+DEFAULT_TUNER_PRIORITY = ["timer", "app_proxy", "satip", "web_ui"]
+VALID_TUNER_SOURCES = ("timer", "app_proxy", "satip", "web_ui")
+
+
+def normalize_tuner_priority(raw: Any) -> list[str]:
+    """Normalisiert eine Tuner-Prioritätsliste (Timer bleibt optional, gültige Reihenfolge)."""
+    items: list[str] = []
+    if isinstance(raw, str):
+        raw = [part.strip() for part in raw.split(",") if part.strip()]
+    if isinstance(raw, list):
+        for entry in raw:
+            val = str(entry).strip().lower()
+            if val in VALID_TUNER_SOURCES and val not in items:
+                items.append(val)
+    for src in DEFAULT_TUNER_PRIORITY:
+        if src not in items:
+            items.append(src)
+    return items
 
 
 def hash_password(password: str, salt_hex: str | None = None) -> str:
@@ -41,7 +59,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 @dataclass
 class ServerSettings:
-    """Persistente Laufzeit- und Post-Processing-Konfiguration."""
+    """Persistente Laufzeit-, Prioritäts-, NAS-, Benachrichtigungs- und Sicherheitskonfiguration."""
 
     auto_remux_mp4: bool = False
     write_nfo: bool = True
@@ -51,8 +69,24 @@ class ServerSettings:
     satip_enabled: bool = True
     ui_password_hash: str = ""
     api_token: str = ""
+    nas_export_dir: str = ""
+    nas_auto_export: bool = False
+    tuner_priority: list[str] = field(default_factory=lambda: list(DEFAULT_TUNER_PRIORITY))
+    notify_webhook_url: str = ""
+    notify_telegram_bot_token: str = ""
+    notify_telegram_chat_id: str = ""
+    notify_on_recording: bool = True
+    notify_on_conflict: bool = True
+    notify_on_connection: bool = False
+    mqtt_broker_host: str = ""
+    mqtt_broker_port: int = 1883
+    mqtt_username: str = ""
+    mqtt_password: str = ""
+    mqtt_topic_prefix: str = "wisi_s2d"
+    mqtt_ha_discovery: bool = False
 
     def to_public_dict(self) -> dict[str, Any]:
+        auth_active = bool(self.ui_password_hash or os.environ.get("WISI_UI_PASSWORD"))
         return {
             "auto_remux_mp4": self.auto_remux_mp4,
             "write_nfo": self.write_nfo,
@@ -60,9 +94,34 @@ class ServerSettings:
             "quota_auto_cleanup": self.quota_auto_cleanup,
             "min_free_gb": self.min_free_gb,
             "satip_enabled": self.satip_enabled,
-            "auth_enabled": bool(self.ui_password_hash or os.environ.get("WISI_UI_PASSWORD")),
-            "api_token": self.api_token if (self.ui_password_hash or os.environ.get("WISI_UI_PASSWORD")) else "",
+            "auth_enabled": auth_active,
+            "api_token": self.api_token if auth_active else "",
+            "nas_export_dir": self.nas_export_dir,
+            "nas_auto_export": self.nas_auto_export,
+            "tuner_priority": list(self.tuner_priority),
+            "notify_webhook_url": self.notify_webhook_url,
+            "notify_telegram_configured": bool(self.notify_telegram_bot_token and self.notify_telegram_chat_id),
+            "notify_telegram_chat_id": self.notify_telegram_chat_id,
+            "notify_on_recording": self.notify_on_recording,
+            "notify_on_conflict": self.notify_on_conflict,
+            "notify_on_connection": self.notify_on_connection,
+            "mqtt_broker_host": self.mqtt_broker_host,
+            "mqtt_broker_port": self.mqtt_broker_port,
+            "mqtt_username": self.mqtt_username,
+            "mqtt_password_configured": bool(self.mqtt_password),
+            "mqtt_topic_prefix": self.mqtt_topic_prefix,
+            "mqtt_ha_discovery": self.mqtt_ha_discovery,
         }
+
+    def to_redacted_dict(self) -> dict[str, Any]:
+        """Liefert eine anonymisierte Konfigurationskopie für Diagnosepakete."""
+        data = self.to_public_dict()
+        data["api_token"] = "***REDACTED***" if data.get("api_token") else ""
+        if data.get("notify_webhook_url"):
+            data["notify_webhook_url"] = "***CONFIGURED***"
+        if data.get("notify_telegram_chat_id"):
+            data["notify_telegram_chat_id"] = "***REDACTED***"
+        return data
 
 
 class SettingsManager:
@@ -90,6 +149,21 @@ class SettingsManager:
                         satip_enabled=bool(raw.get("satip_enabled", True)),
                         ui_password_hash=str(raw.get("ui_password_hash", "")),
                         api_token=str(raw.get("api_token", "")),
+                        nas_export_dir=str(raw.get("nas_export_dir", "")),
+                        nas_auto_export=bool(raw.get("nas_auto_export", False)),
+                        tuner_priority=normalize_tuner_priority(raw.get("tuner_priority")),
+                        notify_webhook_url=str(raw.get("notify_webhook_url", "")),
+                        notify_telegram_bot_token=str(raw.get("notify_telegram_bot_token", "")),
+                        notify_telegram_chat_id=str(raw.get("notify_telegram_chat_id", "")),
+                        notify_on_recording=bool(raw.get("notify_on_recording", True)),
+                        notify_on_conflict=bool(raw.get("notify_on_conflict", True)),
+                        notify_on_connection=bool(raw.get("notify_on_connection", False)),
+                        mqtt_broker_host=str(raw.get("mqtt_broker_host", "")),
+                        mqtt_broker_port=max(1, min(65535, int(raw.get("mqtt_broker_port", 1883)))),
+                        mqtt_username=str(raw.get("mqtt_username", "")),
+                        mqtt_password=str(raw.get("mqtt_password", "")),
+                        mqtt_topic_prefix=str(raw.get("mqtt_topic_prefix", "wisi_s2d")).strip("/") or "wisi_s2d",
+                        mqtt_ha_discovery=bool(raw.get("mqtt_ha_discovery", False)),
                     )
         except Exception as exc:
             log.warning("Konnte settings.json nicht laden: %s", exc)
@@ -117,6 +191,42 @@ class SettingsManager:
                 self.settings.min_free_gb = max(0.3, float(patch["min_free_gb"]))
             if "satip_enabled" in patch:
                 self.settings.satip_enabled = bool(patch["satip_enabled"])
+            if "nas_export_dir" in patch:
+                self.settings.nas_export_dir = str(patch["nas_export_dir"] or "").strip()
+            if "nas_auto_export" in patch:
+                self.settings.nas_auto_export = bool(patch["nas_auto_export"])
+            if "tuner_priority" in patch:
+                self.settings.tuner_priority = normalize_tuner_priority(patch["tuner_priority"])
+            if "notify_webhook_url" in patch:
+                self.settings.notify_webhook_url = str(patch["notify_webhook_url"] or "").strip()
+            if "notify_telegram_bot_token" in patch:
+                tok = str(patch["notify_telegram_bot_token"] or "").strip()
+                if tok or patch.get("clear_telegram_token"):
+                    self.settings.notify_telegram_bot_token = tok
+            if "notify_telegram_chat_id" in patch:
+                self.settings.notify_telegram_chat_id = str(patch["notify_telegram_chat_id"] or "").strip()
+            if "notify_on_recording" in patch:
+                self.settings.notify_on_recording = bool(patch["notify_on_recording"])
+            if "notify_on_conflict" in patch:
+                self.settings.notify_on_conflict = bool(patch["notify_on_conflict"])
+            if "notify_on_connection" in patch:
+                self.settings.notify_on_connection = bool(patch["notify_on_connection"])
+            if "mqtt_broker_host" in patch:
+                self.settings.mqtt_broker_host = str(patch["mqtt_broker_host"] or "").strip()
+            if "mqtt_broker_port" in patch:
+                self.settings.mqtt_broker_port = max(1, min(65535, int(patch["mqtt_broker_port"] or 1883)))
+            if "mqtt_username" in patch:
+                self.settings.mqtt_username = str(patch["mqtt_username"] or "").strip()
+            if "mqtt_password" in patch:
+                mpw = str(patch["mqtt_password"] or "")
+                if mpw or patch.get("clear_mqtt_password"):
+                    self.settings.mqtt_password = mpw
+            if "mqtt_topic_prefix" in patch:
+                self.settings.mqtt_topic_prefix = (
+                    str(patch["mqtt_topic_prefix"] or "wisi_s2d").strip().strip("/") or "wisi_s2d"
+                )
+            if "mqtt_ha_discovery" in patch:
+                self.settings.mqtt_ha_discovery = bool(patch["mqtt_ha_discovery"])
             if "new_password" in patch:
                 pw = str(patch["new_password"] or "").strip()
                 if pw:
@@ -132,3 +242,7 @@ class SettingsManager:
     def get_public(self) -> dict[str, Any]:
         with self._lock:
             return self.settings.to_public_dict()
+
+    def get_redacted(self) -> dict[str, Any]:
+        with self._lock:
+            return self.settings.to_redacted_dict()

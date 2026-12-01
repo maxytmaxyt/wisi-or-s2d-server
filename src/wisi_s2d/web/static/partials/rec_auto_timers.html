@@ -34,6 +34,10 @@
       <div class="form-group" style="flex:1;"><label for="cfgMinFreeGb">Min. frei (GB)</label><input type="number" id="cfgMinFreeGb" step="0.5" min="0.5" value="1.0"></div>
       <div class="form-group" style="flex:2;"><label for="cfgUiPassword">UI-Passwort setzen (optional)</label><input type="password" id="cfgUiPassword" placeholder="Leer lassen = unverändert"></div>
     </div>
+    <div class="form-row" style="margin-top:6px;">
+      <div class="form-group" style="flex:2;"><label for="cfgNasDir">NAS-/SMB-/NFS-Exportpfad</label><input type="text" id="cfgNasDir" placeholder="z. B. /mnt/nas/tv"></div>
+      <div class="form-end"><label class="check-row"><input type="checkbox" id="cfgNasAuto"> Auto-Export</label></div>
+    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
       <button type="button" class="primary sm" onclick="saveServerSettings()">Einstellungen speichern</button>
       <button type="button" class="secondary sm" onclick="disableUiAuth()">Passwortschutz aus</button>

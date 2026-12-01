@@ -1,0 +1,12 @@
+services:
+  wisi-or-s2d:
+    build: .
+    container_name: wisi-or-s2d-server
+    network_mode: host
+    restart: unless-stopped
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - ./recordings:/app/recordings
+    environment:
+      - TZ=Europe/Berlin

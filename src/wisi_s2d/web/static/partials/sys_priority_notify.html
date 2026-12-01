@@ -1,0 +1,50 @@
+<div class="grid-2">
+  <div class="channels-card">
+    <h3>Tuner-Prioritäten (Single-Tuner)</h3>
+    <p class="card-subtitle">Vorrang-Reihenfolge bei gleichzeitigem Zugriff durch Timer, App-Proxy, SAT&gt;IP und Web-UI.</p>
+    <div class="form-group">
+      <label for="cfgPrioPreset">Schnellwahl</label>
+      <select id="cfgPrioPreset" onchange="applyTunerPrioPreset(this.value)">
+        <option value="timer,app_proxy,satip,web_ui">Timer → App-Proxy → SAT&gt;IP → Web-UI (Standard)</option>
+        <option value="timer,web_ui,app_proxy,satip">Timer → Web-UI → App-Proxy → SAT&gt;IP</option>
+        <option value="timer,satip,app_proxy,web_ui">Timer → SAT&gt;IP → App-Proxy → Web-UI</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin-top:8px;">
+      <label for="cfgTunerPrio">Benutzerdefiniert (kommagetrennt)</label>
+      <input type="text" id="cfgTunerPrio" value="timer,app_proxy,satip,web_ui">
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+      <button type="button" class="primary sm" onclick="saveTunerAndNotifySettings()">Priorität &amp; Meldungen speichern</button>
+    </div>
+  </div>
+
+  <div class="channels-card">
+    <h3>Webhooks, Telegram &amp; MQTT-Bridge</h3>
+    <p class="card-subtitle">Status-/Aufnahmemeldungen für ntfy.sh, Telegram &amp; Home Assistant MQTT.</p>
+    <div class="form-row">
+      <div class="form-group" style="flex:2;"><label for="cfgWebhookUrl">Webhook-URL (ntfy.sh / Home Assistant)</label><input type="text" id="cfgWebhookUrl" placeholder="https://ntfy.sh/dein-thema"></div>
+      <div class="form-group" style="flex:1;"><label for="cfgTgChat">Telegram Chat-ID</label><input type="text" id="cfgTgChat" placeholder="123456789"></div>
+    </div>
+    <div class="form-row" style="margin-top:6px;">
+      <div class="form-group" style="flex:1;"><label for="cfgTgToken">Telegram Bot-Token</label><input type="password" id="cfgTgToken" placeholder="Leer = unverändert"></div>
+      <div class="form-group" style="flex:1;"><label for="cfgMqttHost">MQTT-Broker Host</label><input type="text" id="cfgMqttHost" placeholder="homeassistant.local"></div>
+      <div class="form-group" style="width:90px;"><label for="cfgMqttPort">Port</label><input type="number" id="cfgMqttPort" value="1883"></div>
+    </div>
+    <div class="form-row" style="margin-top:6px;">
+      <div class="form-group" style="flex:1;"><label for="cfgMqttPrefix">MQTT-Prefix</label><input type="text" id="cfgMqttPrefix" value="wisi_s2d"></div>
+      <div class="form-group" style="flex:1;"><label for="cfgMqttUser">MQTT-User</label><input type="text" id="cfgMqttUser" placeholder="optional"></div>
+      <div class="form-group" style="flex:1;"><label for="cfgMqttPass">MQTT-Passwort</label><input type="password" id="cfgMqttPass" placeholder="optional"></div>
+    </div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+      <label class="check-row"><input type="checkbox" id="cfgNotifyRec"> Aufnahme-Meldungen</label>
+      <label class="check-row"><input type="checkbox" id="cfgNotifyConflict"> Konflikte</label>
+      <label class="check-row"><input type="checkbox" id="cfgNotifyConn"> Dongle Connect</label>
+      <label class="check-row"><input type="checkbox" id="cfgMqttHa"> HA Discovery</label>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+      <button type="button" class="primary sm" onclick="saveTunerAndNotifySettings()">Speichern</button>
+      <button type="button" class="secondary sm" onclick="sendTestNotification()">Test senden</button>
+    </div>
+  </div>
+</div>

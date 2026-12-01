@@ -52,8 +52,10 @@
     <div class="channels-card">
       <div class="card-header-row">
         <h3>Gespeicherte Aufnahmen</h3>
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <span id="diskFreeBadge" class="tag neutral" title="Freier Speicher für Aufnahmen">Speicher: -</span>
+          <button type="button" id="btnRecListView" class="primary sm" onclick="setRecView('list')">Liste</button>
+          <button type="button" id="btnRecGalleryView" class="secondary sm" onclick="setRecView('gallery')">Galerie</button>
           <button type="button" class="secondary sm" onclick="loadRecordings()">Aktualisieren</button>
         </div>
       </div>

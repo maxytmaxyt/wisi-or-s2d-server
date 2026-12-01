@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -172,9 +173,13 @@ class RecordingScheduler:
                             if ok:
                                 timer.status = "recording"
                                 self.active_timer_id = timer.id
+                                if getattr(self.manager, "notifier", None):
+                                    self.manager.notifier.notify("recording_started", "Timer gestartet", f"{timer.title} ({timer.channel_name})")
                             else:
                                 timer.status = "failed"
                                 log.error("Timer-Start fehlgeschlagen: %s", msg)
+                                if getattr(self.manager, "notifier", None):
+                                    self.manager.notifier.notify("recording_finished", "Timer fehlgeschlagen", f"{timer.title}: {msg}")
                             self._save_timers()
                             break
                         elif now >= end_t:
@@ -306,6 +311,8 @@ class RecordingScheduler:
             mb = self.recording_bytes / 1_048_576
             msg = f"Aufnahme beendet: {path.name if path else ''} ({mb:.1f} MB in {dur:.0f} s)"
             log.info(msg)
+            if getattr(self.manager, "notifier", None):
+                self.manager.notifier.notify("recording_finished", "Aufnahme abgeschlossen", msg)
             if run_postprocess and path is not None:
                 svc_name = self.manager.active_service.name if self.manager.active_service else ""
                 self._spawn_postprocess(
@@ -386,11 +393,13 @@ class RecordingScheduler:
                     continue
                 ex_end = existing.start_time + existing.duration_minutes * 60
                 if start_time < ex_end and new_end > existing.start_time:
-                    return (
-                        False,
-                        f"Zeitkonflikt mit Timer '{existing.title}' ({existing.channel_name}, {existing.to_dict()['start_str']}) – nur 1 Tuner verfügbar.",
-                        None,
+                    conflict_msg = (
+                        f"Zeitkonflikt mit Timer '{existing.title}' ({existing.channel_name}, "
+                        f"{existing.to_dict()['start_str']}) – nur 1 Tuner verfügbar."
                     )
+                    if getattr(self.manager, "notifier", None):
+                        self.manager.notifier.notify("timer_conflict", "Timer-Konflikt", conflict_msg)
+                    return False, conflict_msg, None
 
         timer_id = str(uuid.uuid4())[:8]
         entry = TimerEntry(
@@ -429,3 +438,66 @@ class RecordingScheduler:
             res = [t.to_dict() for t in self.timers]
         res.sort(key=lambda x: x["start_time"])
         return res
+
+    def find_conflict_alternatives(
+        self,
+        prog_idx: int,
+        title: str,
+        duration_minutes: int,
+        min_start_ts: float | None = None,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Sucht konfliktfreie Ausweichtermine (z. B. Nachtwiederholungen) im EPG."""
+        from .channels_mgr import _parse_event_window
+
+        clean_title = re.sub(r"[^a-z0-9äöüß]+", " ", title.lower()).strip()
+        if len(clean_title) < 3:
+            return []
+        earliest = max(time.time(), float(min_start_ts or time.time()))
+        svc_by_sid = {s.service_id: s for s in self.manager.services}
+        pref_svc = next((s for s in self.manager.services if s.prog_idx == prog_idx), None)
+        pref_base = re.sub(r"(\+1|hd|sd|austria|ch)$", "", (pref_svc.name.lower() if pref_svc else "")).strip()
+
+        candidates: list[tuple[int, float, dict[str, Any]]] = []
+        with self.timers_lock:
+            busy_windows = [
+                (t.start_time, t.start_time + t.duration_minutes * 60)
+                for t in self.timers
+                if t.status in ("scheduled", "recording")
+            ]
+
+        for sid, events in list(self.manager.epg_data.items()):
+            svc = svc_by_sid.get(sid)
+            if svc is None:
+                continue
+            for ev in events:
+                ev_title = str(ev.get("title", "")).strip()
+                norm_ev = re.sub(r"[^a-z0-9äöüß]+", " ", ev_title.lower()).strip()
+                if not norm_ev or (clean_title not in norm_ev and norm_ev not in clean_title):
+                    continue
+                win = _parse_event_window(ev)
+                if win is None:
+                    continue
+                ev_start, ev_end = win
+                if ev_start < earliest:
+                    continue
+                ev_dur_min = max(duration_minutes, max(5, int((ev_end - ev_start) // 60)))
+                cand_end = ev_start + ev_dur_min * 60
+                if any(ev_start < b_end and cand_end > b_start for b_start, b_end in busy_windows):
+                    continue
+                same_ch = 0 if svc.prog_idx == prog_idx else (1 if pref_base and pref_base in svc.name.lower() else 2)
+                candidates.append((
+                    same_ch,
+                    ev_start,
+                    {
+                        "prog_idx": svc.prog_idx,
+                        "channel_name": svc.name,
+                        "title": ev_title,
+                        "start_time": ev_start,
+                        "start_str": time.strftime("%Y-%m-%d %H:%M", time.localtime(ev_start)),
+                        "duration_minutes": ev_dur_min,
+                    },
+                ))
+
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return [item[2] for item in candidates[:max(1, limit)]]

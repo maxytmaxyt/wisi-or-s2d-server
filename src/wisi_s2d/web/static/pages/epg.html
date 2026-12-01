@@ -9,9 +9,12 @@
         <div class="search-input-wrap">
           <input type="text" id="epgSearch" class="search-input" placeholder="Sendung oder Sender filtern…" aria-label="EPG durchsuchen" oninput="debouncedRenderEpg()">
         </div>
+        <button type="button" id="btnEpgCards" class="primary sm" onclick="setEpgView('cards')">Karten</button>
+        <button type="button" id="btnEpgTimeline" class="secondary sm" onclick="setEpgView('timeline')">Zeitleiste</button>
         <button type="button" id="btnRefreshEpg" class="primary sm" onclick="refreshEpg()">EPG laden</button>
       </div>
     </div>
+    <div id="epgTimeline" class="epg-timeline" style="display:none;"></div>
     <div id="epgGrid" class="epg-grid">
       <p class="empty-msg">Lade EPG-Daten…</p>
     </div>
