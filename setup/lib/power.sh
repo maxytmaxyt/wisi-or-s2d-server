@@ -25,7 +25,7 @@ setup_power_management() {
     echo "  Richte Energie-sparen (Aus-Knopf, RTC-Wake & Wake-on-LAN) ein..."
     _wisi_power_priv mkdir -p /etc/systemd/logind.conf.d /usr/lib/systemd/system-sleep /etc/systemd/system
 
-    # 1) Hardware-Aus-Knopf -> Energie sparen (Suspend-to-RAM), lang drücken -> Poweroff
+    # 1) Hardware-Aus-Knopf -> Suspend (kurz), Poweroff (lang), Sleep-Inhibitor achten
     _wisi_power_priv tee /etc/systemd/logind.conf.d/99-wisi-power.conf >/dev/null <<'EOF'
 [Login]
 HandlePowerKey=suspend
@@ -34,9 +34,10 @@ HandleSuspendKey=suspend
 PowerKeyIgnoreInhibited=no
 IdleAction=ignore
 EOF
-    _wisi_power_priv systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
+    _wisi_power_priv systemctl reload systemd-logind.service >/dev/null 2>&1 \
+        || _wisi_power_priv systemctl kill -s HUP systemd-logind.service >/dev/null 2>&1 || true
 
-    # 2) Wake-on-LAN dauerhaft für Netzwerkkarte + ACPI PME aktivieren
+    # 2) Wake-on-LAN dauerhaft für kabelgebundene NICs + ACPI PME aktivieren
     if command -v nmcli >/dev/null 2>&1; then
         while IFS= read -r uuid; do
             [ -n "$uuid" ] || continue
@@ -59,10 +60,8 @@ ExecStart=/bin/sh -c 'for d in /sys/class/net/*; do i="${d##*/}"; [ "$i" = "lo" 
 [Install]
 WantedBy=multi-user.target
 EOF
-    _wisi_power_priv systemctl daemon-reload >/dev/null 2>&1 || true
-    _wisi_power_priv systemctl enable --now wisi-wol.service >/dev/null 2>&1 || true
 
-    # 3) Systemd Sleep-Hook: vor Schlaf RTC-Wakealarm für Timer setzen, nach Aufwachen Reconnect
+    # 3) Synchroner Sleep-Hook (kein Background '&', da systemd KillMode=control-group nutzt)
     _wisi_power_priv tee /usr/lib/systemd/system-sleep/wisi-power >/dev/null <<EOF
 #!/bin/sh
 case "\$1" in
@@ -78,12 +77,29 @@ case "\$1" in
         ethtool -s "\$i" wol ug 2>/dev/null || ethtool -s "\$i" wol g 2>/dev/null || true
       fi
     done
-    (sleep 1 && curl -fsS --max-time 3 -X POST http://127.0.0.1:8888/api/power/resumed >/dev/null 2>&1 || true) &
     ;;
 esac
 exit 0
 EOF
     _wisi_power_priv chmod 0755 /usr/lib/systemd/system-sleep/wisi-power
+
+    # 4) Eigene Post-Suspend-Unit für zuverlässigen HTTP-Resume-Ping außerhalb des Sleep-Cgroups
+    _wisi_power_priv tee /etc/systemd/system/wisi-resume.service >/dev/null <<'EOF'
+[Unit]
+Description=WISI OR S2D Post-Resume Dongle Reconnect
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/curl -fsS --max-time 4 --retry 3 --retry-delay 1 --retry-connrefused -X POST http://127.0.0.1:8888/api/power/resumed
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+EOF
+    _wisi_power_priv systemctl daemon-reload >/dev/null 2>&1 || true
+    _wisi_power_priv systemctl enable --now wisi-wol.service >/dev/null 2>&1 || true
+    _wisi_power_priv systemctl enable wisi-resume.service >/dev/null 2>&1 || true
 }
 
 if [ "${BASH_SOURCE[0]:-}" = "$0" ]; then

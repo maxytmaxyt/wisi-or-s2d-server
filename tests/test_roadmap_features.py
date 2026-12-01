@@ -990,7 +990,9 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("HandlePowerKey=suspend", power_txt)
         self.assertIn("HandlePowerKeyLongPress=poweroff", power_txt)
         self.assertIn("wisi-wol.service", power_txt)
+        self.assertIn("wisi-resume.service", power_txt)
         self.assertIn("/usr/lib/systemd/system-sleep/wisi-power", power_txt)
+        self.assertNotIn(") &", power_txt)
 
 
 if __name__ == "__main__":
