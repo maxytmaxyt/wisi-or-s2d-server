@@ -1010,6 +1010,44 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("/usr/lib/systemd/system-sleep/wisi-power", power_txt)
         self.assertNotIn(") &", power_txt)
 
+    def test_native_ios_swiftui_project_structure(self) -> None:
+        import plistlib
+        import struct
+
+        root = Path(__file__).resolve().parents[1]
+        ios_dir = root / "ios" / "WisiTV"
+        app_dir = ios_dir / "WisiTV"
+        self.assertTrue((ios_dir / "project.yml").is_file())
+        self.assertTrue((root / ".github" / "workflows" / "build-ios.yml").is_file())
+
+        plist_data = plistlib.loads((app_dir / "Info.plist").read_bytes())
+        self.assertTrue(plist_data["NSAppTransportSecurity"]["NSAllowsLocalNetworking"])
+        self.assertIn("audio", plist_data["UIBackgroundModes"])
+        self.assertIn("_http._tcp", plist_data["NSBonjourServices"])
+
+        proj_yml = (ios_dir / "project.yml").read_text(encoding="utf-8")
+        self.assertIn("CODE_SIGNING_ALLOWED: NO", proj_yml)
+        self.assertIn("AVKit.framework", proj_yml)
+
+        wf_yml = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
+        self.assertIn("macos-latest", wf_yml)
+        self.assertIn("xcodegen generate", wf_yml)
+        self.assertIn("WisiTV-unsigned.ipa", wf_yml)
+
+        icon_path = app_dir / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon.png"
+        icon_raw = icon_path.read_bytes()
+        self.assertTrue(icon_raw.startswith(b"\x89PNG\r\n\x1a\n"))
+        w, h, bit_depth, color_type = struct.unpack(">IIBB", icon_raw[16:26])
+        self.assertEqual((w, h, bit_depth, color_type), (1024, 1024, 8, 2))
+
+        for json_file in (app_dir / "Assets.xcassets").rglob("Contents.json"):
+            json.loads(json_file.read_text(encoding="utf-8"))
+
+        swift_files = sorted(app_dir.rglob("*.swift"))
+        self.assertGreaterEqual(len(swift_files), 8)
+        for sf in swift_files:
+            self.assertNotIn("ContentView_Preview", sf.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

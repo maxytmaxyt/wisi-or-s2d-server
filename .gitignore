@@ -30,6 +30,9 @@ ffmpeg.exe
 recordings/certs/
 dist/
 *.bundle
+ios/WisiTV/build/
+ios/WisiTV/*.xcodeproj/
+
 
 
 

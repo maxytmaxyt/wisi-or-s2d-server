@@ -1,0 +1,61 @@
+name: Build iOS App (Unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode Version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        working-directory: ios/WisiTV
+        run: xcodegen generate
+
+      - name: Build Unsigned Release Archive
+        working-directory: ios/WisiTV
+        run: |
+          xcodebuild archive \
+            -project WisiTV.xcodeproj \
+            -scheme WisiTV \
+            -configuration Release \
+            -archivePath build/WisiTV.xcarchive \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package Unsigned IPA
+        working-directory: ios/WisiTV/build
+        run: |
+          mkdir -p Payload
+          cp -R WisiTV.xcarchive/Products/Applications/WisiTV.app Payload/
+          zip -r WisiTV-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh WisiTV-unsigned.ipa
+
+      - name: Upload WisiTV Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WisiTV-unsigned-ipa
+          path: ios/WisiTV/build/WisiTV-unsigned.ipa
+          retention-days: 30
