@@ -1,6 +1,84 @@
+.sys-header-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sys-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sys-subtab {
+  background: var(--card-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.sys-subtab:hover {
+  color: #fff;
+  border-color: var(--border-strong);
+}
+
+.sys-subtab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.sys-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sys-panel.is-hidden {
+  display: none;
+}
+
+.sys-btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sys-divider {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 2px;
+}
+
+.sys-group-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.sys-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: #fff;
+  list-style: none;
+}
+
+.sys-details[open] summary {
+  margin-bottom: 12px;
+}
+
 .info-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 10px;
 }
 
@@ -11,23 +89,9 @@
   padding: 10px 12px;
 }
 
-.info-tile-label {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  margin-bottom: 3px;
-}
-
-.info-tile-val {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #fff;
-  word-break: break-word;
-}
-
-.info-tile-val.mono {
-  font-family: var(--mono);
-  font-size: 0.81rem;
-}
+.info-tile-label { font-size: 0.72rem; color: var(--text-muted); margin-bottom: 3px; }
+.info-tile-val { font-size: 0.88rem; font-weight: 600; color: #fff; word-break: break-word; }
+.info-tile-val.mono { font-family: var(--mono); font-size: 0.81rem; }
 
 .diag-output {
   background: var(--card-subtle);
@@ -39,12 +103,9 @@
   color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 220px;
+  max-height: 240px;
   overflow-y: auto;
   display: none;
 }
 
-.diag-output.visible {
-  display: block;
-}
-
+.diag-output.visible { display: block; }

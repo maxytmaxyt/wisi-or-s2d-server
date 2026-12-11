@@ -83,7 +83,22 @@ async function runPcapAnalyze() {
   } catch (err) { out.textContent = 'Fehler: ' + err; }
 }
 
+function setSystemTab(tab) {
+  const valid = ['general', 'power', 'updates', 'notify', 'diag', 'all'];
+  const active = valid.includes(tab) ? tab : 'general';
+  try { localStorage.setItem('wisi_sys_tab', active); } catch (e) {}
+  document.querySelectorAll('.sys-subtab[data-sys-nav]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.sysNav === active);
+  });
+  document.querySelectorAll('.sys-panel[data-sys-tab]').forEach(panel => {
+    panel.classList.toggle('is-hidden', active !== 'all' && panel.dataset.sysTab !== active);
+  });
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+  let savedTab = 'general';
+  try { savedTab = localStorage.getItem('wisi_sys_tab') || 'general'; } catch (e) {}
+  if (document.querySelector('.sys-subnav')) setSystemTab(savedTab);
   loadInfo();
   loadServerLogs();
 });

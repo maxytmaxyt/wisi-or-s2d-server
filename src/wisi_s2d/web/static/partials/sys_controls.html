@@ -1,50 +1,77 @@
-<div class="grid-2">
-  <div class="channels-card">
-    <h3>App-Proxy, SAT&gt;IP &amp; Telemetrie</h3>
-    <p class="card-subtitle">Live-Steuerung für Virtuellen Dongle-Proxy, SAT&gt;IP-Tuner und Prometheus.</p>
-    <div id="satipStatusSummary" class="item-row-sub" style="margin-bottom:10px;">SAT&gt;IP: Lade Status…</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button type="button" class="secondary sm" onclick="toggleProxy(true)">App-Proxy Start</button>
-      <button type="button" class="secondary sm" onclick="toggleProxy(false)">App-Proxy Stop</button>
-      <button type="button" class="danger sm" onclick="disconnectProxyClient()">App-Client trennen</button>
-      <a href="/satip/desc.xml" target="_blank" class="btn-link"><span class="btn-like secondary sm">SAT&gt;IP XML</span></a>
-      <a href="/metrics" target="_blank" class="btn-link"><span class="btn-like secondary sm">/metrics</span></a>
-      <button type="button" class="secondary sm" onclick="promptInstallApp()">App installieren</button>
-      <a href="/wisi-s2d.mobileconfig?https=1" class="btn-link"><span class="btn-like secondary sm">iOS HTTPS+App</span></a>
-      <a href="/wisi-s2d.mobileconfig?https=1&clip=1" class="btn-link"><span class="btn-like secondary sm">iOS Clip</span></a>
-      <a href="/wisi-local-ca.crt" class="btn-link"><span class="btn-like secondary sm">Root-CA (.crt)</span></a>
-      <a href="/clip" target="_blank" class="btn-link"><span class="btn-like secondary sm">Mini-App (/clip)</span></a>
+<div class="sys-panel" data-sys-tab="general">
+  <div class="grid-2">
+    <div class="channels-card">
+      <h3>iPhone / iPad App &amp; lokales HTTPS</h3>
+      <p class="card-subtitle">Vollbild-Web-App, Mini-Player (/clip) und Root-CA-Zertifikat fürs Heimnetz.</p>
+      <div>
+        <div class="sys-group-label">Installation &amp; Web-App</div>
+        <div class="sys-btn-row">
+          <button type="button" class="primary sm" onclick="promptInstallApp()">App installieren</button>
+          <a href="/wisi-s2d.mobileconfig?https=1" class="btn-link"><span class="btn-like secondary sm">iOS HTTPS+App</span></a>
+          <a href="/wisi-s2d.mobileconfig?https=1&clip=1" class="btn-link"><span class="btn-like secondary sm">iOS Clip</span></a>
+          <a href="/clip" target="_blank" class="btn-link"><span class="btn-like secondary sm">Mini-App (/clip)</span></a>
+        </div>
+      </div>
+      <div class="sys-divider">
+        <div class="sys-group-label">HTTPS-Zertifikat (<code>:8443</code>)</div>
+        <div id="httpsStatusSummary" class="item-row-sub" style="margin-bottom:8px;">Lokales HTTPS: Prüfe Zertifikat…</div>
+        <div class="sys-btn-row">
+          <a href="/wisi-local-ca.crt" class="btn-link"><span class="btn-like secondary sm">Root-CA (.crt)</span></a>
+          <button type="button" class="secondary sm" onclick="openHttpsPortal()">Zu HTTPS wechseln</button>
+          <button type="button" class="secondary sm" onclick="regenerateHttpsCert()">Zertifikat erneuern</button>
+        </div>
+      </div>
     </div>
-    <div id="httpsStatusSummary" class="item-row-sub" style="margin-top:8px;">Lokales HTTPS: Prüfe Zertifikat…</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-      <button type="button" class="secondary sm" onclick="openHttpsPortal()">Zu HTTPS wechseln</button>
-      <button type="button" class="secondary sm" onclick="regenerateHttpsCert()">Zertifikat erneuern</button>
-    </div>
-  </div>
 
-  <div class="channels-card">
-    <h3>Server Self-Update (Git)</h3>
-    <p class="card-subtitle">Prüft auf neue Versionen und führt <code>update.sh</code> sicher im Hintergrund aus.</p>
-    <div id="updateStatusBox" class="item-row-sub" style="margin-bottom:10px;">Klicke auf "Nach Updates suchen".</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button type="button" class="secondary sm" onclick="checkForUpdates()">Nach Updates suchen</button>
-      <button type="button" class="primary sm" id="btnRunUpdate" onclick="triggerSelfUpdate()">Update starten</button>
-      <a href="/api/diagnostics.zip" download="wisi-s2d-diagnostics.zip" class="btn-link"><span class="btn-like secondary sm">Diagnosepaket (.zip)</span></a>
+    <div class="channels-card">
+      <h3>Virtueller App-Proxy, SAT&gt;IP &amp; Telemetrie</h3>
+      <p class="card-subtitle">Steuerung für externe TV-Apps (WISI App auf :8802, VLC/Kodi via SAT&gt;IP) &amp; Prometheus.</p>
+      <div id="satipStatusSummary" class="item-row-sub">SAT&gt;IP: Lade Status…</div>
+      <div class="sys-divider">
+        <div class="sys-group-label">Virtueller Dongle-Proxy</div>
+        <div class="sys-btn-row">
+          <button type="button" class="secondary sm" onclick="toggleProxy(true)">App-Proxy Start</button>
+          <button type="button" class="secondary sm" onclick="toggleProxy(false)">App-Proxy Stop</button>
+          <button type="button" class="danger sm" onclick="disconnectProxyClient()">App-Client trennen</button>
+        </div>
+      </div>
+      <div class="sys-divider">
+        <div class="sys-group-label">Endpunkte</div>
+        <div class="sys-btn-row">
+          <a href="/satip/desc.xml" target="_blank" class="btn-link"><span class="btn-like secondary sm">SAT&gt;IP XML</span></a>
+          <a href="/metrics" target="_blank" class="btn-link"><span class="btn-like secondary sm">/metrics</span></a>
+        </div>
+      </div>
     </div>
   </div>
 </div>
 
-<div class="channels-card">
-  <h3>Offline-ZIP Update hochladen</h3>
-  <p class="card-subtitle">Lädt ein Offline-ZIP (z. B. <code>wisi-or-s2d-offline-usb.zip</code>) hoch, überschreibt die Server-Dateien (Timer, Aufnahmen &amp; Zertifikate bleiben erhalten) und startet den Dienst neu.</p>
-  <div class="form-row">
-    <div class="form-group" style="flex:1;">
-      <label for="offlineZipInput">Offline-ZIP-Archiv (.zip)</label>
-      <input type="file" id="offlineZipInput" accept=".zip,application/zip">
+<div class="sys-panel" data-sys-tab="updates">
+  <div class="grid-2">
+    <div class="channels-card">
+      <h3>Offline-ZIP Update hochladen</h3>
+      <p class="card-subtitle">Lädt ein Offline-ZIP (z. B. <code>wisi-or-s2d-offline-usb.zip</code>) hoch, überschreibt die Server-Dateien (Timer, Aufnahmen &amp; Zertifikate bleiben erhalten) und startet den Dienst neu.</p>
+      <div class="form-row">
+        <div class="form-group" style="flex:1;">
+          <label for="offlineZipInput">Offline-ZIP-Archiv (.zip)</label>
+          <input type="file" id="offlineZipInput" accept=".zip,application/zip">
+        </div>
+        <div class="form-end">
+          <button type="button" class="primary sm" id="btnUploadOfflineZip" onclick="uploadOfflineZip()">ZIP installieren &amp; Neustart</button>
+        </div>
+      </div>
+      <div id="zipUploadStatus" class="item-row-sub">Bereit – wähle eine .zip-Datei aus.</div>
     </div>
-    <div class="form-end">
-      <button type="button" class="primary sm" id="btnUploadOfflineZip" onclick="uploadOfflineZip()">ZIP installieren &amp; Neustart</button>
+
+    <div class="channels-card">
+      <h3>Server Self-Update (Git) &amp; Diagnose</h3>
+      <p class="card-subtitle">Prüft GitHub auf neue Commits, startet <code>update.sh</code> sicher im Hintergrund oder lädt ein Support-ZIP herunter.</p>
+      <div id="updateStatusBox" class="item-row-sub">Klicke auf „Nach Updates suchen“.</div>
+      <div class="sys-btn-row">
+        <button type="button" class="secondary sm" onclick="checkForUpdates()">Nach Updates suchen</button>
+        <button type="button" class="primary sm" id="btnRunUpdate" onclick="triggerSelfUpdate()">Update starten</button>
+        <a href="/api/diagnostics.zip" download="wisi-s2d-diagnostics.zip" class="btn-link"><span class="btn-like secondary sm">Diagnosepaket (.zip)</span></a>
+      </div>
     </div>
   </div>
-  <div id="zipUploadStatus" class="item-row-sub" style="margin-top:8px;">Bereit – wähle eine .zip-Datei aus.</div>
 </div>

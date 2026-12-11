@@ -1138,6 +1138,9 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("offlineZipInput", sys_html)
         self.assertIn("uploadOfflineZip", sys_html)
         self.assertIn("sys_zip_upload.js", sys_html)
+        self.assertIn("sys-subnav", sys_html)
+        self.assertIn("setSystemTab", sys_html)
+        self.assertIn("data-sys-tab=\"updates\"", sys_html)
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_p = Path(tmp)

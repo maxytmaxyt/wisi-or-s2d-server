@@ -37,7 +37,7 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
         "js": (*_BASE_JS, "recordings.js", "recordings_media.js", "timers.js", "auto_timers.js"),
     },
     "system": {
-        "title": "WISI OR S2D – System & Diagnose",
+        "title": "WISI OR S2D – Einstellungen & System",
         "css": (*_BASE_CSS, "forms.css", "system.css"),
         "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js", "sys_power.js", "sys_zip_upload.js"),
     },
