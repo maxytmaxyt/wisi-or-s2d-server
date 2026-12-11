@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import logging
 import re
@@ -10,7 +11,7 @@ import sys
 import threading
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 # Allow `python src/wisi_s2d/cli/epg.py` without installing the package:
@@ -37,6 +38,31 @@ def normalize_epg_date(raw_date: str) -> str:
     if s.isdigit() and 40000 <= int(s) <= 99999:
         return (_MJD_EPOCH + timedelta(days=int(s))).isoformat()
     return s
+
+
+def convert_utc_to_local_epg(raw_date: str, raw_time: str) -> tuple[str, str]:
+    """Konvertiert DVB-EIT UTC-Datum/Uhrzeit in lokale Serverzeit (inkl. Mitternachtswechsel)."""
+    norm_date = normalize_epg_date(raw_date)
+    clean_time = raw_time.strip()
+    if not norm_date or ":" not in clean_time:
+        return norm_date, clean_time
+    dt_date: datetime | None = None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y"):
+        try:
+            dt_date = datetime.strptime(norm_date, fmt)
+            break
+        except ValueError:
+            continue
+    if dt_date is None:
+        return norm_date, clean_time
+    try:
+        parts = clean_time.split(":")
+        hh, mm = int(parts[0]), int(parts[1])
+        utc_dt = dt_date.replace(hour=hh, minute=mm, second=0, microsecond=0, tzinfo=timezone.utc)
+        local_dt = utc_dt.astimezone()
+        return local_dt.strftime("%Y-%m-%d"), local_dt.strftime("%H:%M")
+    except (ValueError, IndexError, OSError):
+        return norm_date, clean_time
 
 
 # ---------------------------------------------------------------------------
@@ -81,12 +107,17 @@ def _fetch_epg_for_service(
     events = []
     for ch_el in root.findall("ch"):
         for evt_el in ch_el.findall("evt"):
+            local_date, local_time = convert_utc_to_local_epg(
+                evt_el.get("date", ""),
+                evt_el.get("time", ""),
+            )
             events.append({
                 "event_id": int(evt_el.get("id", 0)),
                 "title": evt_el.get("des", ""),
-                "date": normalize_epg_date(evt_el.get("date", "")),
-                "time": evt_el.get("time", ""),
+                "date": local_date,
+                "time": local_time,
                 "duration": evt_el.get("dur", ""),
+                "tz": "local",
             })
     return events
 
@@ -130,23 +161,30 @@ def fetch_event_description(
     if not text:
         return ""
     if "<" in text and ">" in text:
-        xml_part = text[text.find("<") :]
+        xml_part = text[text.find("<") : text.rfind(">") + 1]
+        parts: list[str] = []
         try:
             root = ET.fromstring(_sanitize_xml(xml_part))
-            parts: list[str] = []
             for elem in root.iter():
-                for attr in ("des", "desc", "detail", "text"):
-                    val = (elem.get(attr) or "").strip()
+                for attr in ("ext_txt", "short_txt", "desc", "des", "detail", "text"):
+                    val = html.unescape(elem.get(attr) or "").strip()
                     if val and val not in parts:
                         parts.append(val)
                 if elem.text and elem.text.strip():
-                    val = elem.text.strip()
-                    if val not in parts:
+                    val = html.unescape(elem.text).strip()
+                    if val and val not in parts:
                         parts.append(val)
-            if parts:
-                return "\n".join(parts)
         except ET.ParseError:
             pass
+        if not parts:
+            for m in re.finditer(r'\b(?:ext_txt|short_txt|desc|des|detail|text)\s*=\s*"([^"]*)"', xml_part):
+                val = html.unescape(m.group(1)).strip()
+                if val and val not in parts:
+                    parts.append(val)
+        if parts:
+            return "\n\n".join(parts)
+        stripped = re.sub(r"<[^>]+>", " ", xml_part).strip()
+        return html.unescape(stripped)
     return text
 
 

@@ -135,7 +135,15 @@ class ChannelManager:
                     normalized_events = []
                     for ev in events:
                         ev_copy = dict(ev)
-                        if "date" in ev_copy:
+                        if ev_copy.get("tz") != "local":
+                            ldate, ltime = epg_module.convert_utc_to_local_epg(
+                                str(ev_copy.get("date", "")),
+                                str(ev_copy.get("time", "")),
+                            )
+                            ev_copy["date"] = ldate
+                            ev_copy["time"] = ltime
+                            ev_copy["tz"] = "local"
+                        elif "date" in ev_copy:
                             ev_copy["date"] = epg_module.normalize_epg_date(str(ev_copy["date"]))
                         normalized_events.append(ev_copy)
                     self.epg_data[sid] = normalized_events

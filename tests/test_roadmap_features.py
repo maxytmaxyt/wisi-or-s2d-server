@@ -136,15 +136,29 @@ class RoadmapFeatureTests(unittest.TestCase):
         os.environ.pop("WISI_UI_TOKEN", None)
 
     def test_epg_detail_fetch_and_endpoint(self) -> None:
-        xml_desc = b'<evt des="Ausfuehrliche Beschreibung & Demo" />\x00'
+        from datetime import datetime, timezone
+
+        xml_desc = (
+            b'\xf66<event_desc s_id="12020" evt_id="20682" name="The Bikeriders" short_txt="" '
+            b'ext_txt="Kathy f\xc3\xbchlt sich zu Benny aus dem Motorradclub &quot;The Vandals&quot; hingezogen" >\n'
+            b"</event_desc>\x00"
+        )
         r1 = b"\xf6\x35" + struct.pack(">I", len(xml_desc)) + _usbs()
         r2 = xml_desc + _usbs()
         fake = _FakeTcpSocket([r1, r2])
-        text = epg_cli.fetch_event_description(fake, threading.Lock(), 0x40B7008F, 123)
-        self.assertIn("Ausfuehrliche Beschreibung", text)
+        text = epg_cli.fetch_event_description(fake, threading.Lock(), 0x40B7008F, 20682)
+        self.assertIn('Motorradclub "The Vandals" hingezogen', text)
+        self.assertNotIn("<event_desc", text)
+        self.assertNotIn("6<", text)
         self.assertEqual(len(fake.sent), 2)
         self.assertEqual(fake.sent[0][15:21], b"\xf6APIX\x35")
         self.assertEqual(fake.sent[1][15:21], b"\xf6APIX\x36")
+
+        # UTC -> Lokalzeit Konvertierung konsistent mit System-Zeitzone
+        ldate, ltime = epg_cli.convert_utc_to_local_epg("2026-12-11", "21:30")
+        expected_local = datetime(2026, 12, 11, 21, 30, tzinfo=timezone.utc).astimezone()
+        self.assertEqual(ldate, expected_local.strftime("%Y-%m-%d"))
+        self.assertEqual(ltime, expected_local.strftime("%H:%M"))
 
         manager.ch_mgr._epg_desc_cache[(100, 7)] = "Gecachte Sendungsinfo"
         st, _hdrs, raw = _http_call("GET", "/api/epg/detail?prog_idx=100&event_id=7")

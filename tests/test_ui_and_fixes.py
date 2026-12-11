@@ -717,10 +717,10 @@ class BugfixRegressionTests(unittest.TestCase):
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0]["title"], "Tom & Jerry")
 
-        from datetime import datetime
+        from datetime import datetime, timezone
         dm = DongleManager()
         dm.epg_data[11110] = events
-        now_ts = datetime(2026, 11, 29, 18, 30, 0).timestamp()
+        now_ts = datetime(2026, 11, 29, 18, 30, 0, tzinfo=timezone.utc).timestamp()
         cur, nxt, pct, rem = dm.ch_mgr.get_current_and_next_epg(11110, now=now_ts)
         self.assertIsNotNone(cur)
         self.assertIsNotNone(nxt)
