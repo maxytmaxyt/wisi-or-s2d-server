@@ -36,6 +36,7 @@ from .satip import build_satip_description_xml
 from .scheduler import RECORDINGS_DIR
 from .state import manager
 from .telemetry import render_prometheus_metrics
+from .zip_update import apply_offline_zip, schedule_service_restart
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -218,6 +219,62 @@ async def api_update_run(request: Request) -> JSONResponse:
         start_new_session=True,
     )
     return JSONResponse({"success": True, "message": "Self-Update (update.sh) im Hintergrund gestartet"})
+
+
+async def api_update_upload_zip(request: Request) -> JSONResponse:
+    """Nimmt ein Offline-Update-.zip per Stream entgegen, überschreibt Code-Dateien und startet neu."""
+    import tempfile
+
+    force = request.query_params.get("force", "0") in ("1", "true", "yes")
+    if manager.recording_active and not force:
+        return JSONResponse(
+            {"success": False, "message": "Update blockiert: Aktive Aufnahme läuft (force=1 zum Erzwingen)."},
+            status_code=409,
+        )
+
+    max_bytes = 512 * 1024 * 1024
+    RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    total_bytes = 0
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix=".wisi_upload_",
+            suffix=".zip",
+            dir=str(RECORDINGS_DIR),
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise ValueError("ZIP-Datei ist größer als das 512-MB-Limit.")
+                fh.write(chunk)
+
+        if total_bytes == 0:
+            raise ValueError("Leere Datei hochgeladen.")
+
+        res = await asyncio.to_thread(apply_offline_zip, tmp_path, _REPO_ROOT)
+    except ValueError as exc:
+        return JSONResponse({"success": False, "message": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"success": False, "message": f"Offline-ZIP-Fehler: {exc}"}, status_code=500)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+    do_restart = request.query_params.get("restart", "1") not in ("0", "false", "no")
+    restart_mode = schedule_service_restart(1.2) if do_restart else "disabled"
+    dirs_txt = ", ".join(res.get("replaced_dirs") or [])
+    return JSONResponse({
+        "success": True,
+        "restarting": do_restart,
+        "restart_mode": restart_mode,
+        "bytes": total_bytes,
+        **res,
+        "message": f"Offline-ZIP installiert ({dirs_txt}) – Server startet jetzt neu…",
+    })
 
 
 async def api_metrics(request: Request) -> Response:

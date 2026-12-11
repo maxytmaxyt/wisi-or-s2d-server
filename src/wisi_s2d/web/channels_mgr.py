@@ -63,6 +63,36 @@ def _parse_event_window(ev: dict[str, Any]) -> tuple[float, float] | None:
     return start_ts, start_ts + dur_sec
 
 
+def prune_and_sort_events(
+    events: list[dict[str, Any]],
+    *,
+    now: float | None = None,
+    include_past: bool = False,
+) -> list[dict[str, Any]]:
+    """Sortiert EPG-Events chronologisch und entfernt längst beendete Sendungen."""
+    now_ts = time.time() if now is None else float(now)
+    cutoff = now_ts - 900.0
+    parsed: list[tuple[float, int, dict[str, Any]]] = []
+    fallback: list[dict[str, Any]] = []
+    for ev in events:
+        win = _parse_event_window(ev)
+        if win is None:
+            if include_past:
+                fallback.append(ev)
+            continue
+        start_ts, end_ts = win
+        if not include_past and end_ts <= cutoff:
+            continue
+        ev_id = 0
+        try:
+            ev_id = int(ev.get("event_id", 0) or 0)
+        except (TypeError, ValueError):
+            ev_id = 0
+        parsed.append((start_ts, ev_id, ev))
+    parsed.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in parsed] + fallback
+
+
 class ChannelManager:
     """Verwaltet Kanäle, Dienste, Favoriten und EPG-Daten."""
 
@@ -250,18 +280,87 @@ class ChannelManager:
             log.warning("Fehler beim Laden der Kanalliste: %s", e)
         return self.channels
 
-    def refresh_epg(self, limit: int | None = None) -> dict[int, list[dict]]:
+    def get_clean_epg_events(
+        self,
+        *,
+        now: float | None = None,
+        include_past: bool = False,
+    ) -> dict[int, list[dict[str, Any]]]:
+        """Liefert chronologisch sortierte EPG-Events ohne abgelaufene Altlasten."""
+        now_ts = time.time() if now is None else float(now)
+        with self._epg_lock:
+            snapshot = list(self.epg_data.items())
+        cleaned: dict[int, list[dict[str, Any]]] = {}
+        for sid, evs in snapshot:
+            filtered = prune_and_sort_events(evs, now=now_ts, include_past=include_past)
+            if filtered:
+                cleaned[sid] = filtered
+        return cleaned
+
+    def _prioritized_services(self) -> list[ServiceEntry]:
+        """Sortiert Dienste nach Relevanz: Favoriten -> TV -> Radio."""
+        with self._fav_lock:
+            favs = set(self.favorites)
+        return sorted(
+            self.services,
+            key=lambda s: (0 if s.prog_idx in favs else 1, 1 if s.is_radio else 0, s.pat_index),
+        )
+
+    def _same_transponder_services(self, svc: ServiceEntry, limit: int = 24) -> list[ServiceEntry]:
+        """Findet weitere TV-Dienste auf demselben Satelliten-Transponder."""
+        ch_by_prog = {c.prog_idx: c for c in self.channels}
+        cur_ch = ch_by_prog.get(svc.prog_idx)
+        if cur_ch is None or cur_ch.freq <= 0:
+            return []
+        tp_key = (cur_ch.freq, cur_ch.pol, cur_ch.sym)
+        svc_by_prog = {s.prog_idx: s for s in self.services}
+        siblings: list[ServiceEntry] = []
+        for c in self.channels:
+            if c.prog_idx == svc.prog_idx or c.is_radio:
+                continue
+            if (c.freq, c.pol, c.sym) == tp_key:
+                sib = svc_by_prog.get(c.prog_idx)
+                if sib is not None and sib.service_id > 0:
+                    siblings.append(sib)
+                    if len(siblings) >= limit:
+                        break
+        return siblings
+
+    def refresh_epg(
+        self,
+        limit: int | None = None,
+        *,
+        prog_idxs: list[int] | None = None,
+        query: str | None = None,
+    ) -> dict[int, list[dict]]:
         if not self.manager.tcp_sock or not self.services:
             return self.epg_data
 
-        target_services = self.services[:limit] if limit else self.services
+        prioritized = self._prioritized_services()
+        if prog_idxs:
+            wanted = set(prog_idxs)
+            target_services = [s for s in prioritized if s.prog_idx in wanted]
+        elif query:
+            q_low = query.strip().lower()
+            target_services = [s for s in prioritized if q_low in s.name.lower()]
+        else:
+            target_services = prioritized
+        if limit is not None and limit > 0:
+            target_services = target_services[:limit]
+        if not target_services:
+            return self.epg_data
+
         stop_evt = threading.Event()
         try:
             epg_results = epg_module.enrich_with_epg(
                 self.manager.tcp_sock, self.manager.lock, target_services, stop_evt
             )
+            now_wall = time.time()
             with self._epg_lock:
-                self.epg_data.update(epg_results)
+                for sid, evs in epg_results.items():
+                    sorted_evs = prune_and_sort_events(evs, now=now_wall, include_past=True)
+                    self.epg_data[sid] = sorted_evs
+                    self._epg_attempted[sid] = time.monotonic()
                 self._save_epg_locked()
             if epg_results and self.on_epg_updated is not None:
                 try:
@@ -335,23 +434,32 @@ class ChannelManager:
             return False
         return True
 
+    def _has_fresh_events_locked(self, service_id: int, now_wall: float) -> bool:
+        for ev in self.epg_data.get(service_id, []):
+            win = _parse_event_window(ev)
+            if win is not None and win[1] > now_wall:
+                return True
+        return False
+
     def crawl_next_idle_epg(self) -> bool:
         """Lädt genau einen unvollständigen/veralteten Sender im Idle-Betrieb nach."""
         if not self._is_idle_for_epg_crawl():
             return False
         now = time.monotonic()
+        now_wall = time.time()
         target: ServiceEntry | None = None
+        ordered = self._prioritized_services()
         with self._epg_lock:
-            for svc in self.services:
+            for svc in ordered:
                 if svc.service_id <= 0:
                     continue
                 last_try = self._epg_attempted.get(svc.service_id, 0.0)
-                has_events = bool(self.epg_data.get(svc.service_id))
-                if not has_events and (now - last_try) >= 1800.0:
+                has_fresh = self._has_fresh_events_locked(svc.service_id, now_wall)
+                if not has_fresh and (last_try == 0.0 or (now - last_try) >= 900.0):
                     target = svc
                     self._epg_attempted[svc.service_id] = now
                     break
-                if has_events and (now - last_try) >= 7200.0:
+                if has_fresh and (now - last_try) >= 7200.0:
                     target = svc
                     self._epg_attempted[svc.service_id] = now
                     break
@@ -363,18 +471,19 @@ class ChannelManager:
         try:
             events = epg_module._fetch_epg_for_service(sock, self.manager.lock, target)
             if events:
+                sorted_evs = prune_and_sort_events(events, now=now_wall, include_past=True)
                 with self._epg_lock:
-                    self.epg_data[target.service_id] = events
+                    self.epg_data[target.service_id] = sorted_evs
                     self._save_epg_locked()
                 if self.on_epg_updated is not None:
                     self.on_epg_updated()
-                log.debug("Idle-EPG aktualisiert: %s (%d Events)", target.name, len(events))
+                log.debug("Idle-EPG aktualisiert: %s (%d Events)", target.name, len(sorted_evs))
                 return True
         except Exception as exc:
             log.debug("Idle-EPG-Crawler Fehler (%s): %s", target.name, exc)
         return False
 
-    def start_idle_epg_crawler(self, interval_sec: float = 20.0) -> None:
+    def start_idle_epg_crawler(self, interval_sec: float = 3.0) -> None:
         if self._crawler_thread and self._crawler_thread.is_alive():
             return
         self._crawler_stop.clear()
@@ -393,7 +502,7 @@ class ChannelManager:
             self._crawler_thread = None
 
     def ensure_epg_for_service_async(self, svc: ServiceEntry) -> None:
-        """Lädt EPG für einen einzelnen laufenden Sender verzögert im Hintergrund, falls fehlend oder veraltet."""
+        """Lädt EPG für den laufenden Sender + Transponder-Nachbarn im Hintergrund nach."""
         if not self.manager.tcp_sock or svc.service_id <= 0:
             return
         cur, nxt, _, _ = self.get_current_and_next_epg(svc.service_id)
@@ -403,23 +512,51 @@ class ChannelManager:
             is_stale = last_try == 0.0 or (now - last_try) >= 900.0
             if cur is not None and nxt is not None and not is_stale:
                 return
-            if now - last_try < 120.0:
+            if last_try > 0.0 and (now - last_try) < 120.0:
                 return
             self._epg_attempted[svc.service_id] = now
 
         def _fetch_one() -> None:
-            # Kurz warten, damit 0xF6/0x03 Tune & UDP-Start Vorrang beim TCP-Lock haben
-            time.sleep(1.2)
+            # Warten, bis der Dongle die EIT-Tabelle des Transponders empfangen hat
+            time.sleep(2.2)
             sock = self.manager.tcp_sock
             if not sock:
                 return
             try:
                 events = epg_module._fetch_epg_for_service(sock, self.manager.lock, svc)
+                if not events:
+                    time.sleep(2.0)
+                    sock = self.manager.tcp_sock
+                    if not sock:
+                        return
+                    events = epg_module._fetch_epg_for_service(sock, self.manager.lock, svc)
+                now_wall = time.time()
+                updated = False
                 if events:
+                    sorted_evs = prune_and_sort_events(events, now=now_wall, include_past=True)
                     with self._epg_lock:
-                        self.epg_data[svc.service_id] = events
+                        self.epg_data[svc.service_id] = sorted_evs
+                    updated = True
+                    log.debug("Auto-EPG für %s (%d Events) geladen", svc.name, len(sorted_evs))
+
+                for sib in self._same_transponder_services(svc, limit=24):
+                    if not self.manager.tcp_sock:
+                        break
+                    with self._epg_lock:
+                        sib_fresh = self._has_fresh_events_locked(sib.service_id, now_wall)
+                    if sib_fresh:
+                        continue
+                    sib_evs = epg_module._fetch_epg_for_service(sock, self.manager.lock, sib)
+                    if sib_evs:
+                        sorted_sib = prune_and_sort_events(sib_evs, now=now_wall, include_past=True)
+                        with self._epg_lock:
+                            self.epg_data[sib.service_id] = sorted_sib
+                            self._epg_attempted[sib.service_id] = time.monotonic()
+                        updated = True
+
+                if updated:
+                    with self._epg_lock:
                         self._save_epg_locked()
-                    log.debug("Auto-EPG für %s (%d Events) geladen", svc.name, len(events))
             except Exception as exc:
                 log.debug("Auto-EPG für %s fehlgeschlagen: %s", svc.name, exc)
 

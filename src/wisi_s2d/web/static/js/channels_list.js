@@ -17,6 +17,12 @@ async function loadChannels() {
       const activeCh = currentChannels.find(c => c.prog_idx === activeProgIdx);
       if (activeCh && activeCh.current_show) _syncPlayerNowPlaying(activeCh);
     }
+    const playProg = parseInt(new URLSearchParams(window.location.search).get('play_prog') || '', 10);
+    if (!isNaN(playProg) && playProg > 0 && typeof playChannel === 'function' && !window._wisiPlayProgHandled) {
+      window._wisiPlayProgHandled = true;
+      const target = currentChannels.find(c => c.prog_idx === playProg);
+      if (target) playChannel(target.prog_idx, target.name, target.fta);
+    }
   } catch (e) {
     console.error(e);
   }

@@ -66,6 +66,7 @@ from .api_admin import (
     api_settings_update,
     api_update_check,
     api_update_run,
+    api_update_upload_zip,
 )
 from .api_record import (
     api_record_start,
@@ -170,6 +171,7 @@ routes = [
     Route("/api/https/regenerate", endpoint=api_https_regenerate, methods=["POST"]),
     Route("/api/update/check", endpoint=api_update_check, methods=["GET"]),
     Route("/api/update/run", endpoint=api_update_run, methods=["POST"]),
+    Route("/api/update/upload-zip", endpoint=api_update_upload_zip, methods=["POST"]),
     Route("/api/diagnostics.zip", endpoint=api_diagnostics_zip, methods=["GET"]),
     Route("/api/notifications/test", endpoint=api_notifications_test, methods=["POST"]),
     Route("/api/power/status", endpoint=api_power_status, methods=["GET"]),

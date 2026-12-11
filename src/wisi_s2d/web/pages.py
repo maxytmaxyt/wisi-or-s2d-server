@@ -39,7 +39,7 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "system": {
         "title": "WISI OR S2D – System & Diagnose",
         "css": (*_BASE_CSS, "forms.css", "system.css"),
-        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js", "sys_power.js"),
+        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js", "sys_power.js", "sys_zip_upload.js"),
     },
 }
 

@@ -44,6 +44,7 @@ async function playRecordedFile(filename) {
   if (typeof ensureStreamToken === 'function') await ensureStreamToken();
   activeProgIdx = 0;
   activeChannelName = filename;
+  try { localStorage.setItem('wisi_web_playing', '0'); } catch (e) {}
   _setTextCached('playerChannelName', 'Aufnahme: ' + filename);
   const ftaBadge = document.getElementById('playerFtaBadge');
   if (ftaBadge) { ftaBadge.className = 'tag fta'; ftaBadge.textContent = 'Aufnahme'; }

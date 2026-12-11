@@ -195,8 +195,14 @@ class DongleManager:
     def refresh_channels(self) -> list[Channel]:
         return self.ch_mgr.refresh_channels()
 
-    def refresh_epg(self, limit: int | None = None) -> dict[int, list[dict]]:
-        return self.ch_mgr.refresh_epg(limit)
+    def refresh_epg(
+        self,
+        limit: int | None = None,
+        *,
+        prog_idxs: list[int] | None = None,
+        query: str | None = None,
+    ) -> dict[int, list[dict]]:
+        return self.ch_mgr.refresh_epg(limit, prog_idxs=prog_idxs, query=query)
 
     # -------------------------------------------------------------------------
     # Delegierte Eigenschaften & Methoden (Streaming Engine)

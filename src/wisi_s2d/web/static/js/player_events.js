@@ -4,6 +4,31 @@
 let _lastTimeUpdateMs = 0;
 let _lastTimeText = '';
 
+function _onServerStreamingSync(streaming) {
+  if (!streaming || !streaming.is_streaming || !streaming.prog_idx) return;
+  if (activeProgIdx !== null || !document.getElementById('videoElement')) return;
+  const playRec = new URLSearchParams(window.location.search).get('play_rec');
+  if (playRec) return;
+  let wantPlay = false;
+  try { wantPlay = localStorage.getItem('wisi_web_playing') === '1'; } catch (e) {}
+  const ch = (typeof currentChannels !== 'undefined') ? currentChannels.find(c => c.prog_idx === streaming.prog_idx) : null;
+  const chName = (ch && ch.name) || streaming.channel_name || 'Live-TV';
+  if (wantPlay && !window._wisiAutoResumed) {
+    window._wisiAutoResumed = true;
+    playChannel(streaming.prog_idx, chName, ch ? ch.fta : true);
+    return;
+  }
+  _setTextCached('playerChannelName', chName);
+  const fta = document.getElementById('playerFtaBadge');
+  if (fta) { fta.className = 'tag fta'; fta.textContent = 'Server aktiv'; }
+  const nowEl = document.getElementById('playerNowPlaying');
+  if (nowEl) nowEl.textContent = 'Stream läuft auf Server – Play zum Ansehen oder Stopp klicken';
+}
+
+window.addEventListener('pagehide', () => {
+  if (typeof destroyMpegtsPlayer === 'function') destroyMpegtsPlayer();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   try {
     const savedMode = localStorage.getItem('wisi_stream_mode');

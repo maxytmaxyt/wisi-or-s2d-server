@@ -47,6 +47,7 @@ async function stopStream() {
   if (vid) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
   activeProgIdx = null;
   activeChannelName = '';
+  try { localStorage.setItem('wisi_web_playing', '0'); } catch (e) {}
 
   try {
     const res = await fetch('/api/stream/stop', { method: 'POST' });

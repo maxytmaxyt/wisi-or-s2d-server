@@ -39,7 +39,7 @@ async function playChannel(progIdx, name, fta) {
   const ftaBadge = document.getElementById('playerFtaBadge');
   if (ftaBadge) { ftaBadge.className = 'tag ' + (fta ? 'fta' : 'enc'); ftaBadge.textContent = fta ? 'FTA' : 'Pay-TV'; }
   _syncPlayerNowPlaying(currentChannels.find(c => c.prog_idx === progIdx));
-  try { localStorage.setItem('wisi_last_prog_idx', String(progIdx)); } catch (e) {}
+  try { localStorage.setItem('wisi_last_prog_idx', String(progIdx)); localStorage.setItem('wisi_web_playing', '1'); } catch (e) {}
 
   const videoEl = document.getElementById('videoElement');
   const mode = document.getElementById('streamModeSelect')?.value || 'auto';

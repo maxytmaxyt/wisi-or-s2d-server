@@ -94,7 +94,7 @@ async def api_status(request: Request) -> JSONResponse:
         "scan": dict(manager.scan_status),
         "satip": manager.get_satip_status(),
         "channels_count": len(manager.channels),
-        "epg_count": len(manager.epg_data),
+        "epg_count": len(manager.ch_mgr.get_clean_epg_events()),
         "favorites_count": len(manager.ch_mgr.favorites),
         "virtual_dongle": manager.get_dongle_proxy_status(),
     })
@@ -193,19 +193,29 @@ async def api_channels_refresh(request: Request) -> JSONResponse:
 
 
 async def api_epg(request: Request) -> JSONResponse:
-    """Liefert die EPG-Einträge gruppiert nach Service-ID."""
-    return JSONResponse({"success": True, "epg": manager.epg_data})
+    """Liefert chronologisch sortierte, aktuelle EPG-Einträge gruppiert nach Service-ID."""
+    include_past = request.query_params.get("include_past", "0").lower() in ("1", "true", "yes")
+    epg = manager.ch_mgr.get_clean_epg_events(include_past=include_past)
+    return JSONResponse({"success": True, "epg": epg})
 
 
 async def api_epg_refresh(request: Request) -> JSONResponse:
-    """Fragt EPG-Daten vom Dongle ab."""
+    """Fragt EPG-Daten vom Dongle ab (optional gefiltert nach prog_idxs oder query)."""
     try:
         body = await request.json()
         limit = body.get("limit")
+        raw_idxs = body.get("prog_idxs")
+        prog_idxs = [int(x) for x in raw_idxs] if isinstance(raw_idxs, list) and raw_idxs else None
+        query = str(body.get("query") or "").strip() or None
     except Exception:
-        limit = 30
-    epg = await asyncio.to_thread(manager.refresh_epg, limit)
-    return JSONResponse({"success": True, "count": len(epg), "message": f"EPG für {len(epg)} Sender geladen"})
+        limit, prog_idxs, query = None, None, None
+    await asyncio.to_thread(manager.ch_mgr.refresh_epg, limit, prog_idxs=prog_idxs, query=query)
+    clean_epg = manager.ch_mgr.get_clean_epg_events()
+    return JSONResponse({
+        "success": True,
+        "count": len(clean_epg),
+        "message": f"EPG für {len(clean_epg)} aktive Sender geladen",
+    })
 
 
 async def api_stream_video(request: Request) -> Response:

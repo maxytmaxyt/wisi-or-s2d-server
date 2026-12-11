@@ -1048,6 +1048,144 @@ class RoadmapFeatureTests(unittest.TestCase):
         for sf in swift_files:
             self.assertNotIn("ContentView_Preview", sf.read_text(encoding="utf-8"))
 
+    def test_epg_prunes_stale_sorts_and_filters_query(self) -> None:
+        from wisi_s2d.core.models import Channel, ServiceEntry
+        from wisi_s2d.web.channels_mgr import prune_and_sort_events
+
+        now_ts = time.time()
+        past_ts = now_ts - 7200
+        cur_ts = now_ts - 600
+        fut_ts = now_ts + 7200
+        raw_events = [
+            {
+                "event_id": 1,
+                "title": "Uralt Show",
+                "date": time.strftime("%Y-%m-%d", time.localtime(past_ts)),
+                "time": time.strftime("%H:%M", time.localtime(past_ts)),
+                "duration": "00:30",
+            },
+            {
+                "event_id": 3,
+                "title": "Spaete Show",
+                "date": time.strftime("%Y-%m-%d", time.localtime(fut_ts)),
+                "time": time.strftime("%H:%M", time.localtime(fut_ts)),
+                "duration": "00:45",
+            },
+            {
+                "event_id": 2,
+                "title": "Aktuelle Show",
+                "date": time.strftime("%Y-%m-%d", time.localtime(cur_ts)),
+                "time": time.strftime("%H:%M", time.localtime(cur_ts)),
+                "duration": "01:00",
+            },
+        ]
+        cleaned = prune_and_sort_events(raw_events, now=now_ts)
+        self.assertEqual([e["title"] for e in cleaned], ["Aktuelle Show", "Spaete Show"])
+
+        ch1 = Channel(101, 28800, 1, 12188, "H", 27500, 10, "RTL Television", True, "TV")
+        ch2 = Channel(102, 28810, 1, 12188, "H", 27500, 11, "RTLZWEI", True, "TV")
+        ch3 = Channel(103, 17500, 1, 12545, "H", 22000, 12, "ProSieben", True, "TV")
+        manager.channels = [ch1, ch2, ch3]
+        manager.services = [
+            ServiceEntry(0, 101, 28800, 100, 100, 101, 0x1B, 102, 0x03, 0, "RTL Television"),
+            ServiceEntry(1, 102, 28810, 100, 100, 101, 0x1B, 102, 0x03, 0, "RTLZWEI"),
+            ServiceEntry(2, 103, 17500, 200, 200, 201, 0x1B, 202, 0x03, 0, "ProSieben"),
+        ]
+        siblings = manager.ch_mgr._same_transponder_services(manager.services[0])
+        self.assertEqual([s.prog_idx for s in siblings], [102])
+
+        manager.ch_mgr.epg_data = {28800: raw_events}
+        st_epg, _, raw_epg = _http_call("GET", "/api/epg")
+        self.assertEqual(st_epg, 200)
+        epg_payload = json.loads(raw_epg.decode())["epg"]
+        self.assertEqual([e["title"] for e in epg_payload["28800"]], ["Aktuelle Show", "Spaete Show"])
+
+        with (
+            patch.object(manager, "tcp_sock", new=object()),
+            patch.object(manager.ch_mgr, "_save_epg_locked"),
+            patch.object(
+                epg_cli,
+                "enrich_with_epg",
+                return_value={
+                    28810: [raw_events[2]],
+                },
+            ) as mock_enrich,
+        ):
+            st_ref, _, raw_ref = _http_call(
+                "POST",
+                "/api/epg/refresh",
+                body=json.dumps({"query": "rtl"}).encode(),
+                headers=[(b"content-type", b"application/json")],
+            )
+            self.assertEqual(st_ref, 200)
+            called_svcs = mock_enrich.call_args[0][2]
+            self.assertEqual({s.prog_idx for s in called_svcs}, {101, 102})
+
+        root = Path(__file__).resolve().parents[1] / "src" / "wisi_s2d" / "web" / "static" / "js"
+        self.assertIn("_upcomingSortedEvents", (root / "epg.js").read_text(encoding="utf-8"))
+        self.assertIn("shiftTimeline", (root / "epg_timeline.js").read_text(encoding="utf-8"))
+
+    def test_live_tv_resume_and_offline_zip_upload_update(self) -> None:
+        import zipfile
+        from wisi_s2d.web import pages, zip_update
+
+        root = Path(__file__).resolve().parents[1] / "src" / "wisi_s2d" / "web"
+        self.assertIn("_onServerStreamingSync", (root / "static" / "js" / "player_events.js").read_text(encoding="utf-8"))
+        self.assertIn("wisi_web_playing", (root / "static" / "js" / "player_core.js").read_text(encoding="utf-8"))
+        self.assertIn("wisi_web_playing", (root / "static" / "js" / "player_actions.js").read_text(encoding="utf-8"))
+
+        sys_html = pages.render_page("system")
+        self.assertIn("offlineZipInput", sys_html)
+        self.assertIn("uploadOfflineZip", sys_html)
+        self.assertIn("sys_zip_upload.js", sys_html)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            target_dir = tmp_p / "server"
+            (target_dir / "src" / "wisi_s2d").mkdir(parents=True)
+            (target_dir / "src" / "wisi_s2d" / "old_stale.py").write_text("x=1\n", encoding="utf-8")
+            (target_dir / "recordings").mkdir(parents=True)
+            timers_file = target_dir / "recordings" / "timers.json"
+            timers_file.write_text('[{"id":"keep-me"}]', encoding="utf-8")
+
+            good_zip = tmp_p / "offline.zip"
+            with zipfile.ZipFile(good_zip, "w") as zf:
+                zf.writestr("repo/src/wisi_s2d/__init__.py", "# ok\n")
+                zf.writestr("repo/update.sh", "#!/bin/bash\r\necho ok\r\n")
+                zf.writestr("repo/recordings/timers.json", "[]")
+                zf.writestr("debs/dummy.deb", "ignored")
+
+            res = zip_update.apply_offline_zip(good_zip, target_dir)
+            self.assertIn("src", res["replaced_dirs"])
+            self.assertFalse((target_dir / "src" / "wisi_s2d" / "old_stale.py").exists())
+            self.assertTrue((target_dir / "src" / "wisi_s2d" / "__init__.py").is_file())
+            self.assertNotIn(b"\r\n", (target_dir / "update.sh").read_bytes())
+            # Aufnahmen & Timer auf dem Server dürfen niemals überschrieben werden
+            self.assertEqual(timers_file.read_text(encoding="utf-8"), '[{"id":"keep-me"}]')
+
+            bad_zip = tmp_p / "traversal.zip"
+            with zipfile.ZipFile(bad_zip, "w") as zf:
+                zf.writestr("../evil.txt", "nope")
+            with self.assertRaises(ValueError):
+                zip_update.apply_offline_zip(bad_zip, target_dir)
+
+            with (
+                patch("wisi_s2d.web.api_admin.apply_offline_zip", return_value={"replaced_dirs": ["src"], "updated_files": 1, "wheels_installed": False}),
+                patch("wisi_s2d.web.api_admin.schedule_service_restart") as mock_restart,
+            ):
+                orig_rec = manager.scheduler.recording_active
+                try:
+                    manager.scheduler.recording_active = True
+                    st_409, _, _ = _http_call("POST", "/api/update/upload-zip?restart=0", body=good_zip.read_bytes())
+                    self.assertEqual(st_409, 409)
+                finally:
+                    manager.scheduler.recording_active = orig_rec
+
+                st_200, _, raw_200 = _http_call("POST", "/api/update/upload-zip?restart=0", body=good_zip.read_bytes())
+                self.assertEqual(st_200, 200)
+                self.assertTrue(json.loads(raw_200.decode())["success"])
+                mock_restart.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

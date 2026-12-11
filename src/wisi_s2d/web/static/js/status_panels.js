@@ -56,6 +56,7 @@ function _updateStreamingMetrics(streaming) {
     if (streaming.audio_tracks && typeof _syncAudioTracksUI === 'function') {
       _syncAudioTracksUI(streaming.audio_tracks);
     }
+    if (curIdx === null && typeof _onServerStreamingSync === 'function') _onServerStreamingSync(streaming);
   } else if (curIdx === null) {
     _setTextCached('metricBitrate', '0 KB/s');
     _setTextCached('metricBytes', '0.0 MB');

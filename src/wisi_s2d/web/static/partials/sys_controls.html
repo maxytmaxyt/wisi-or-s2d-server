@@ -33,3 +33,18 @@
     </div>
   </div>
 </div>
+
+<div class="channels-card">
+  <h3>Offline-ZIP Update hochladen</h3>
+  <p class="card-subtitle">Lädt ein Offline-ZIP (z. B. <code>wisi-or-s2d-offline-usb.zip</code>) hoch, überschreibt die Server-Dateien (Timer, Aufnahmen &amp; Zertifikate bleiben erhalten) und startet den Dienst neu.</p>
+  <div class="form-row">
+    <div class="form-group" style="flex:1;">
+      <label for="offlineZipInput">Offline-ZIP-Archiv (.zip)</label>
+      <input type="file" id="offlineZipInput" accept=".zip,application/zip">
+    </div>
+    <div class="form-end">
+      <button type="button" class="primary sm" id="btnUploadOfflineZip" onclick="uploadOfflineZip()">ZIP installieren &amp; Neustart</button>
+    </div>
+  </div>
+  <div id="zipUploadStatus" class="item-row-sub" style="margin-top:8px;">Bereit – wähle eine .zip-Datei aus.</div>
+</div>
