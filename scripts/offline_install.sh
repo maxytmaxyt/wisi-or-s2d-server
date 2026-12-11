@@ -178,9 +178,15 @@ fi
 
 echo "=== [2/5] Synchronisiere Code sauber nach $TARGET_DIR ==="
 mkdir -p "$TARGET_DIR"
+BAK_TMP="$(mktemp -d)"
+if [ -f "$TARGET_DIR/recordings/timers.json" ]; then cp -a "$TARGET_DIR/recordings/timers.json" "$BAK_TMP/timers.json"; fi
+if [ -f "$TARGET_DIR/epg.json" ]; then cp -a "$TARGET_DIR/epg.json" "$BAK_TMP/epg.json"; fi
 # Alte Code-Ordner gezielt ersetzen, damit keine veralteten Dateien (z. B. altes player.js) übrig bleiben
-rm -rf "$TARGET_DIR/src" "$TARGET_DIR/setup" "$TARGET_DIR/scripts" "$TARGET_DIR/tests" "$TARGET_DIR/research"
+rm -rf "$TARGET_DIR/src" "$TARGET_DIR/setup" "$TARGET_DIR/scripts" "$TARGET_DIR/tests" "$TARGET_DIR/research" "$TARGET_DIR/ios" "$TARGET_DIR/.github"
 cp -a "$REPO_SRC/." "$TARGET_DIR/"
+if [ -f "$BAK_TMP/timers.json" ]; then mkdir -p "$TARGET_DIR/recordings"; cp -a "$BAK_TMP/timers.json" "$TARGET_DIR/recordings/timers.json"; fi
+if [ -f "$BAK_TMP/epg.json" ]; then cp -a "$BAK_TMP/epg.json" "$TARGET_DIR/epg.json"; fi
+rm -rf "$BAK_TMP"
 cd "$TARGET_DIR"
 sed -i 's/\r$//' *.sh setup/*.sh setup/lib/*.sh scripts/*.sh 2>/dev/null || true
 chmod +x update.sh setup.sh setup/main.sh setup/lib/*.sh scripts/*.sh 2>/dev/null || true
@@ -198,8 +204,12 @@ if [ -d "$WHEELS_DIR" ] && ls "$WHEELS_DIR"/*.whl >/dev/null 2>&1; then
 fi
 
 echo "=== [4/5] Führe Test-Suite aus ==="
-"$VENV_PY" -m unittest discover -s tests -q
-echo "  Alle Tests bestanden!"
+if [ "${SKIP_TESTS:-0}" = "1" ]; then
+    echo "  Tests per SKIP_TESTS=1 übersprungen."
+else
+    "$VENV_PY" -m unittest discover -s tests -q
+    echo "  Alle Tests bestanden!"
+fi
 
 echo "=== [5/5] Aktiviere Avahi (.local) & starte wisi-server ==="
 if command -v systemctl >/dev/null 2>&1; then

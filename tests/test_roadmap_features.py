@@ -1189,6 +1189,56 @@ class RoadmapFeatureTests(unittest.TestCase):
                 self.assertTrue(json.loads(raw_200.decode())["success"])
                 mock_restart.assert_not_called()
 
+    def test_deploy_offline_zip_script_builds_and_preserves_deps(self) -> None:
+        import importlib.util
+        import zipfile
+
+        root = Path(__file__).resolve().parents[1]
+        script_path = root / "scripts" / "deploy_offline_zip.py"
+        spec = importlib.util.spec_from_file_location("deploy_offline_zip", script_path)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            deps_zip = tmp_p / "existing.zip"
+            with zipfile.ZipFile(deps_zip, "w") as zf:
+                zf.writestr("debs/sample.deb", b"deb-bytes")
+                zf.writestr("wheels/sample.whl", b"whl-bytes")
+                zf.writestr("README_USB_INSTALL.txt", "USB Anleitung\n")
+                zf.writestr("repo/src/old.py", "stale\n")
+
+            out_zip = tmp_p / "built.zip"
+            stats = mod.build_offline_zip(root, out_zip, include_deps=True, deps_source_zip=deps_zip)
+            self.assertGreater(stats["repo_files"], 20)
+            self.assertEqual(stats["deps_files"], 3)
+            with zipfile.ZipFile(out_zip, "r") as zchk:
+                self.assertIsNone(zchk.testzip())
+                names = set(zchk.namelist())
+                self.assertIn("offline_install.sh", names)
+                self.assertIn("debs/sample.deb", names)
+                self.assertIn("wheels/sample.whl", names)
+                self.assertIn("repo/src/wisi_s2d/__init__.py", names)
+                self.assertNotIn("repo/src/old.py", names)
+                self.assertNotIn(b"\r\n", zchk.read("offline_install.sh"))
+
+            with (
+                patch.object(mod.shutil, "which", side_effect=lambda cmd: cmd),
+                patch.object(mod.subprocess, "run", return_value=type("R", (), {"returncode": 0})()) as mock_run,
+            ):
+                rc = mod.deploy_via_scp_and_ssh(
+                    out_zip,
+                    host="192.168.179.2",
+                    user="max",
+                    target_dir="/root/wisi-or-s2d-server",
+                )
+                self.assertEqual(rc, 0)
+                self.assertEqual(mock_run.call_count, 2)
+                self.assertEqual(mock_run.call_args_list[0][0][0][0], "scp")
+                self.assertEqual(mock_run.call_args_list[1][0][0][:2], ["ssh", "-t"])
+
 
 if __name__ == "__main__":
     unittest.main()
