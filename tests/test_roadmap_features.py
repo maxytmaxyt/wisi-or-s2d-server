@@ -1238,9 +1238,13 @@ class RoadmapFeatureTests(unittest.TestCase):
                 self.assertNotIn("repo/src/old.py", names)
                 self.assertNotIn(b"\r\n", zchk.read("offline_install.sh"))
 
+            from contextlib import redirect_stdout
+            import io
+
             with (
                 patch.object(mod.shutil, "which", side_effect=lambda cmd: cmd),
                 patch.object(mod.subprocess, "run", return_value=type("R", (), {"returncode": 0})()) as mock_run,
+                redirect_stdout(io.StringIO()),
             ):
                 rc = mod.deploy_via_scp_and_ssh(
                     out_zip,

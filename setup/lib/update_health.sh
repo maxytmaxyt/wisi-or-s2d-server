@@ -106,8 +106,10 @@ s = d.get("signal") or {}
 v = d.get("virtual_dongle") or {}
 conn = "Verbunden" if d.get("connected") else "Warte_auf_Dongle"
 lock = "Lock" if s.get("locked") else "Kein_Lock"
-sig = f"{conn} ({d.get(\"ip\", \"-\")}) · {lock} · AGC {s.get(\"strength\", 0)}% / SNR {s.get(\"quality\", 0)}%"
-prx = f"Aktiv (TCP :{v.get(\"tcp_port\", 8802)} / UDP :{v.get(\"udp_port\", 8800)})" if v.get("running") else "Aus"
+ip, st, qu = d.get("ip", "-"), s.get("strength", 0), s.get("quality", 0)
+tp, up = v.get("tcp_port", 8802), v.get("udp_port", 8800)
+sig = f"{conn} ({ip}) · {lock} · AGC {st}% / SNR {qu}%"
+prx = f"Aktiv (TCP :{tp} / UDP :{up})" if v.get("running") else "Aus"
 print(sig.replace(" ", "_"), prx.replace(" ", "_"))
 ' <<< "$st_json")
     HEALTH_SIGNAL_TXT="${HEALTH_SIGNAL_TXT//_/ }"
