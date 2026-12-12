@@ -1,3 +1,4 @@
+.tv-title-group { display: flex; align-items: center; gap: 8px; }
 .channels-header {
   display: flex;
   justify-content: space-between;
@@ -58,7 +59,7 @@
 .channels-count-meta { font-size: 0.72rem; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text-dim); margin-right: 4px; }
 
 .channels-table-wrapper {
-  max-height: 600px;
+  max-height: clamp(400px, 68vh, 720px);
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -87,6 +88,7 @@
 .channels-table td.col-act { text-align: right; }
 .channels-table tbody tr:hover td { background: var(--card-hover); }
 .channels-table tbody tr.channel-active td { background: hsla(199, 89%, 54%, 0.1); }
+.channels-table tbody tr.channel-active td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .channels-table tbody tr.channel-active .ch-name { color: var(--primary); }
 .table-empty-cell { text-align: center; color: var(--text-muted); padding: 22px 12px; }
 

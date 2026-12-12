@@ -1,31 +1,34 @@
 <div class="channels-card">
-  <div class="channels-header">
-    <div class="search-filter-box">
-      <div class="search-input-wrap">
-        <input type="text" id="channelSearch" class="search-input" placeholder="Sender, Sendung oder LCN…" aria-label="Sender suchen" oninput="debouncedRenderChannels()">
-        <button type="button" id="channelSearchClear" class="search-clear-btn" onclick="clearChannelSearch()" aria-label="Suche leeren">&times;</button>
-      </div>
-      <div class="filter-pills" role="group" aria-label="Senderfilter">
-        <button type="button" class="filter-pill active" data-filter="all" onclick="setFilter('all', this)">Alle</button>
-        <button type="button" class="filter-pill" data-filter="fav" onclick="setFilter('fav', this)">★ Favoriten</button>
-        <button type="button" class="filter-pill" data-filter="tv" onclick="setFilter('tv', this)">TV</button>
-        <button type="button" class="filter-pill" data-filter="radio" onclick="setFilter('radio', this)">Radio</button>
-        <button type="button" class="filter-pill" data-filter="fta" onclick="setFilter('fta', this)">Frei</button>
-        <button type="button" class="filter-pill" data-filter="enc" onclick="setFilter('enc', this)">Pay-TV</button>
-      </div>
+  <div class="card-header-row" style="flex-wrap:wrap;">
+    <div class="tv-title-group">
+      <h3>Senderliste</h3>
+      <span id="channelVisibleCount" class="tag neutral mono"></span>
     </div>
     <div class="channels-toolbar-actions">
-      <span id="channelVisibleCount" class="channels-count-meta"></span>
       <button type="button" class="secondary sm" onclick="refreshChannels()">Neu laden</button>
-      <a href="/playlist.m3u" target="_blank" download="wisi_channels.m3u" class="btn-link">
-        <span class="btn-like secondary sm">M3U</span>
-      </a>
-      <a href="/playlist.m3u?fav=1" target="_blank" download="wisi_favorites.m3u" class="btn-link" title="Nur Favoriten als M3U">
-        <span class="btn-like secondary sm">★ M3U</span>
-      </a>
-      <a href="/xmltv.xml" target="_blank" download="wisi_epg.xml" class="btn-link" title="XMLTV EPG-Export für VLC / Kodi / Apple TV">
-        <span class="btn-like secondary sm">XMLTV</span>
-      </a>
+      <details class="tv-more-menu">
+        <summary class="btn-like secondary sm">Export &#9662;</summary>
+        <div class="tv-more-pop">
+          <a href="/playlist.m3u" target="_blank" download="wisi_channels.m3u" class="btn-link"><span class="btn-like secondary sm">M3U (Alle)</span></a>
+          <a href="/playlist.m3u?fav=1" target="_blank" download="wisi_favorites.m3u" class="btn-link"><span class="btn-like secondary sm">★ Favoriten M3U</span></a>
+          <a href="/xmltv.xml" target="_blank" download="wisi_epg.xml" class="btn-link"><span class="btn-like secondary sm">XMLTV EPG</span></a>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="search-filter-box">
+    <div class="search-input-wrap">
+      <input type="text" id="channelSearch" class="search-input" placeholder="Sender, Sendung oder LCN…" aria-label="Sender suchen" oninput="debouncedRenderChannels()">
+      <button type="button" id="channelSearchClear" class="search-clear-btn" onclick="clearChannelSearch()" aria-label="Suche leeren">&times;</button>
+    </div>
+    <div class="filter-pills" role="group" aria-label="Senderfilter">
+      <button type="button" class="filter-pill active" data-filter="all" onclick="setFilter('all', this)">Alle</button>
+      <button type="button" class="filter-pill" data-filter="fav" onclick="setFilter('fav', this)">★ Favoriten</button>
+      <button type="button" class="filter-pill" data-filter="tv" onclick="setFilter('tv', this)">TV</button>
+      <button type="button" class="filter-pill" data-filter="radio" onclick="setFilter('radio', this)">Radio</button>
+      <button type="button" class="filter-pill" data-filter="fta" onclick="setFilter('fta', this)">Frei</button>
+      <button type="button" class="filter-pill" data-filter="enc" onclick="setFilter('enc', this)">Pay-TV</button>
     </div>
   </div>
 

@@ -26,16 +26,18 @@
           <div id="playerEpgProgressBar" class="player-epg-progress-bar"></div>
         </div>
       </div>
-      <select id="streamModeSelect" class="stream-mode-select" aria-label="Stream-Modus" onchange="onStreamModeChange()">
-        <option value="auto" selected>Modus: Auto</option>
-        <option value="hls">Safari / iOS (HLS)</option>
-        <option value="hls_fmp4">Safari fMP4 (HEVC)</option>
-        <option value="1">Transcode (H.264)</option>
-        <option value="raw">Raw MPEG-TS</option>
-      </select>
-      <select id="audioTrackSelect" class="stream-mode-select" aria-label="Tonspur" onchange="onStreamModeChange()" title="Tonspur wählen (Sprache / Audiodeskription / AC3)">
-        <option value="0" selected>Ton: Auto</option>
-      </select>
+      <div class="player-selectors">
+        <select id="streamModeSelect" class="stream-mode-select" aria-label="Stream-Modus" onchange="onStreamModeChange()">
+          <option value="auto" selected>Modus: Auto</option>
+          <option value="hls">Safari / iOS (HLS)</option>
+          <option value="hls_fmp4">Safari fMP4 (HEVC)</option>
+          <option value="1">Transcode (H.264)</option>
+          <option value="raw">Raw MPEG-TS</option>
+        </select>
+        <select id="audioTrackSelect" class="stream-mode-select" aria-label="Tonspur" onchange="onStreamModeChange()" title="Tonspur wählen (Sprache / Audiodeskription / AC3)">
+          <option value="0" selected>Ton: Auto</option>
+        </select>
+      </div>
     </div>
 
     <div class="stream-metrics">
@@ -68,18 +70,25 @@
       </div>
     </div>
 
-    <div class="player-actions">
-      <button type="button" class="secondary sm" onclick="zapChannel(-1)" title="Vorheriger Sender (↑)">◀ Zurück</button>
-      <button type="button" class="secondary sm" onclick="zapChannel(1)" title="Nächster Sender (↓)">Vor ▶</button>
-      <button type="button" class="secondary sm" onclick="stopStream()">Stopp</button>
-      <button type="button" id="btnRecPlayer" class="secondary sm" onclick="toggleRecording()">Aufnahme</button>
-      <button type="button" class="secondary sm" onclick="togglePip()" title="Bild-in-Bild">PiP</button>
-      <button type="button" id="btnAirplay" class="secondary sm" style="display:none;" onclick="showAirplayPicker()" title="AirPlay">AirPlay</button>
-      <button type="button" class="secondary sm" onclick="toggleFullscreen()" title="Vollbild (F)">Vollbild</button>
-      <button type="button" class="secondary sm" onclick="copyStreamUrl()">URL kopieren</button>
-      <button type="button" class="secondary sm" onclick="openQrHandover()" title="Sender per QR auf Handy öffnen">Handy (QR)</button>
-      <button type="button" class="secondary sm" onclick="openInVlc()">VLC</button>
+    <div class="player-bar-row">
+      <div class="player-actions">
+        <button type="button" class="secondary sm" onclick="zapChannel(-1)" title="Vorheriger Sender (↑)">◀ Zurück</button>
+        <button type="button" class="secondary sm" onclick="zapChannel(1)" title="Nächster Sender (↓)">Vor ▶</button>
+        <button type="button" class="secondary sm" onclick="stopStream()">Stopp</button>
+        <button type="button" id="btnRecPlayer" class="secondary sm" onclick="toggleRecording()">Aufnahme</button>
+        <button type="button" class="secondary sm" onclick="toggleFullscreen()" title="Vollbild (F)">Vollbild</button>
+        <button type="button" class="secondary sm" onclick="togglePip()" title="Bild-in-Bild">PiP</button>
+      </div>
+      <details class="tv-more-menu">
+        <summary class="btn-like secondary sm">Teilen &#9662;</summary>
+        <div class="tv-more-pop">
+          <button type="button" class="secondary sm" onclick="openQrHandover(); this.closest('details').open=false;">Handy (QR)</button>
+          <button type="button" class="secondary sm" onclick="openInVlc(); this.closest('details').open=false;">In VLC öffnen</button>
+          <button type="button" class="secondary sm" onclick="copyStreamUrl(); this.closest('details').open=false;">URL kopieren</button>
+          <button type="button" id="btnAirplay" class="secondary sm" style="display:none;" onclick="showAirplayPicker(); this.closest('details').open=false;">AirPlay</button>
+        </div>
+      </details>
     </div>
-    <div id="qrHandoverBox" style="display:none;margin-top:10px;padding:12px;background:#0f172a;border:1px solid #26334d;border-radius:10px;text-align:center;"></div>
+    <div id="qrHandoverBox" class="qr-handover-box"></div>
   </div>
 </div>

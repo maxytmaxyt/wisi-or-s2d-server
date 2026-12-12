@@ -1499,6 +1499,12 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertEqual(st_fast, 200)
         self.assertTrue(json.loads(raw_fast.decode())["success"])
 
+        html_sys = render_page("system")
+        self.assertNotIn("dongleIpInput", html_tv)
+        self.assertIn("dongleIpInput", html_sys)
+        self.assertIn("sysDongleConnBadge", html_sys)
+        self.assertIn("tv-more-menu", html_tv)
+
 
 if __name__ == "__main__":
     unittest.main()

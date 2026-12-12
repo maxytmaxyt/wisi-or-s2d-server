@@ -1,6 +1,26 @@
 <div class="sys-panel" data-sys-tab="power">
   <div class="channels-card">
     <div class="card-header-row">
+      <div>
+        <h3>Dongle-Verbindung (Auto-Connect)</h3>
+        <p class="card-subtitle">Verbindet beim Start &amp; Aufwachen automatisch; hier bei IP-Wechsel manuell suchen oder neu verbinden.</p>
+      </div>
+      <span id="sysDongleConnBadge" class="badge disconnected">Getrennt</span>
+    </div>
+    <div class="form-row">
+      <div class="form-group" style="flex:1;min-width:170px;">
+        <label for="dongleIpInput">Dongle IP-Adresse</label>
+        <input type="text" id="dongleIpInput" value="10.42.0.189" placeholder="z. B. 10.42.0.189">
+      </div>
+      <div class="form-end sys-btn-row">
+        <button type="button" id="btnConnect" class="primary sm" onclick="connectOrDisconnectDongle()">Verbinden</button>
+        <button type="button" class="secondary sm" onclick="discoverDongle()">Im Netzwerk suchen</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="channels-card">
+    <div class="card-header-row">
       <h3>Energie sparen &amp; Auto-Wake (Aus-Knopf, Timer &amp; LAN)</h3>
       <button type="button" class="secondary sm" onclick="loadPowerStatus()">Status aktualisieren</button>
     </div>

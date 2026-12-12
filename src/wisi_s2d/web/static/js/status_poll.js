@@ -37,12 +37,12 @@ async function pollStatus() {
     const connKey = `${wasConnected}:${data.ip || ''}`;
     if (_uiCache._connKey !== connKey) {
       _uiCache._connKey = connKey;
-      const badge = document.getElementById('connBadge');
       const btnConn = document.getElementById('btnConnect');
-      if (badge) {
-        badge.className = wasConnected ? 'badge connected' : 'badge disconnected';
-        badge.textContent = wasConnected ? `Verbunden (${data.ip})` : 'Getrennt';
-      }
+      [document.getElementById('connBadge'), document.getElementById('sysDongleConnBadge')].forEach(el => {
+        if (!el) return;
+        el.className = wasConnected ? 'badge connected' : 'badge disconnected';
+        el.textContent = wasConnected ? `Verbunden (${data.ip})` : 'Getrennt';
+      });
       const ipInput = document.getElementById('dongleIpInput');
       if (wasConnected && ipInput && data.ip && document.activeElement !== ipInput) ipInput.value = data.ip;
       if (btnConn) {
