@@ -34,7 +34,7 @@ struct ContentView: View {
 
                 SettingsServerView()
                     .tabItem {
-                        Label("Server", systemImage: "server.rack")
+                        Label("System", systemImage: "cpu")
                     }
                     .tag(3)
             }

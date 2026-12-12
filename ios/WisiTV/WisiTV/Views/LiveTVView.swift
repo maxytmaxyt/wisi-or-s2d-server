@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LiveTVView: View {
     @EnvironmentObject private var appState: AppState
+    @State private var showFullscreenVLC = false
 
     var body: some View {
         NavigationStack {
@@ -22,8 +23,10 @@ struct LiveTVView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 12) {
-                        AirPlayRoutePicker()
-                            .frame(width: 28, height: 28)
+                        if !appState.usingVLCPlayer {
+                            AirPlayRoutePicker()
+                                .frame(width: 28, height: 28)
+                        }
                         Button {
                             Task { await appState.loadChannels(forceRefreshFromDongle: true) }
                         } label: {
@@ -34,20 +37,30 @@ struct LiveTVView: View {
                 }
             }
             .searchable(text: $appState.searchText, prompt: "Sender oder Sendung suchen")
+            .fullScreenCover(isPresented: $showFullscreenVLC) {
+                VLCFullscreenView(onDismiss: { showFullscreenVLC = false })
+                    .environmentObject(appState)
+            }
         }
     }
 
     private var connectionBadge: some View {
-        HStack(spacing: 6) {
+        let sig = appState.effectiveSignal
+        let online = appState.isAnyTargetConnected
+        return HStack(spacing: 6) {
             Circle()
-                .fill(appState.serverReachable ? (appState.status?.connected == true ? Color.green : Color.orange) : Color.red)
+                .fill(appState.directConnected ? Color.green : (online ? Color.blue : Color.red))
                 .frame(width: 8, height: 8)
-            if let sig = appState.status?.signal, appState.status?.connected == true {
-                Text("SNR \(sig.quality)%")
+            if appState.directConnected {
+                Text(sig.quality > 0 ? "Direkt · SNR \(sig.quality)%" : "Direkt :8802")
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundColor(.secondary)
+            } else if online {
+                Text("Server · SNR \(sig.quality)%")
                     .font(.caption2.monospacedDigit().weight(.semibold))
                     .foregroundColor(.secondary)
             } else {
-                Text(appState.serverReachable ? "Kein Dongle" : "Offline")
+                Text("Getrennt")
                     .font(.caption2.weight(.semibold))
                     .foregroundColor(.secondary)
             }
@@ -56,20 +69,29 @@ struct LiveTVView: View {
 
     private var playerHeaderSection: some View {
         VStack(spacing: 8) {
-            ZStack {
-                VideoPlayerView(player: appState.player)
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .background(Color.black)
+            ZStack(alignment: .bottomTrailing) {
+                Group {
+                    if appState.usingVLCPlayer {
+                        VLCPlayerView(controller: appState.vlcController)
+                    } else {
+                        VideoPlayerView(player: appState.player)
+                    }
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .background(Color.black)
 
                 if appState.activeProgIdx == nil && appState.activeRecordingFilename == nil {
                     VStack(spacing: 10) {
-                        Image(systemName: appState.serverReachable ? "antenna.radiowaves.left.and.right" : "wifi.slash")
+                        Image(systemName: appState.isAnyTargetConnected ? "antenna.radiowaves.left.and.right" : "wifi.slash")
                             .font(.system(size: 32))
                             .foregroundColor(.blue)
-                        Text(appState.serverReachable ? "Sender antippen zum Starten" : "Server nicht erreichbar")
+                        Text(appState.isAnyTargetConnected ? "Sender antippen – lokal entschlüsseln" : "Dongle / Server nicht verbunden")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(.white)
-                        if !appState.serverReachable && !appState.savedServerMAC.isEmpty {
+                        Text(appState.playbackMode == .direct ? "Direkt-Protokoll (TCP :8802 / UDP :8800) · AES-128-ECB auf iPhone" : "Server-HLS Modus")
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.72))
+                        if !appState.isAnyTargetConnected && !appState.savedServerMAC.isEmpty {
                             Button {
                                 Task { await appState.wakeServer() }
                             } label: {
@@ -81,27 +103,74 @@ struct LiveTVView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black.opacity(0.75))
-                } else if appState.isLoadingStream {
-                    ProgressView("Verbinde Stream…")
+                } else if appState.isLoadingStream || (appState.usingVLCPlayer && appState.vlcController.isBuffering && !appState.vlcController.isPlaying) {
+                    ProgressView("Entschlüssle & puffere lokal…")
                         .padding(12)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if appState.usingVLCPlayer {
+                    HStack(spacing: 10) {
+                        Button {
+                            appState.vlcController.togglePause()
+                        } label: {
+                            Image(systemName: appState.vlcController.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.caption.weight(.bold))
+                                .padding(8)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .foregroundColor(.white)
+                        }
+                        Button {
+                            showFullscreenVLC = true
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption.weight(.bold))
+                                .padding(8)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .foregroundColor(.white)
+                        }
+                    }
+                    .padding(8)
                 }
             }
 
-            // Now Playing & Stream Controls
+            // Now Playing, Entschlüsselungs-Status & Stream-Steuerung
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(activeTitle)
-                            .font(.headline)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(activeTitle)
+                                .font(.headline)
+                                .lineLimit(1)
+                            if appState.playbackMode == .direct && appState.activeProgIdx != nil {
+                                Text("AES-128 Lokal")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.22), in: Capsule())
+                                    .foregroundColor(.green)
+                            }
+                        }
                         Text(activeSubtitle)
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
                     Spacer()
-                    if let kbps = appState.status?.streaming.kbps, appState.status?.streaming.isStreaming == true {
+                    if appState.playbackMode == .direct && appState.activeProgIdx != nil {
+                        VStack(alignment: .trailing, spacing: 1) {
+                            let mbit = (appState.directStats.kbps * 8.0) / 1000.0
+                            Text(String(format: "%.1f Mbit/s", mbit))
+                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.blue.opacity(0.18), in: Capsule())
+                            if appState.directStats.encryptedPackets > 0 {
+                                Text("\(appState.directStats.encryptedPackets) AES-Pkt")
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    } else if let kbps = appState.status?.streaming.kbps, appState.status?.streaming.isStreaming == true {
                         Text("\(Int(kbps)) kbps")
                             .font(.caption2.monospacedDigit().weight(.medium))
                             .padding(.horizontal, 7)
@@ -137,7 +206,7 @@ struct LiveTVView: View {
 
                         if appState.activeProgIdx != nil || appState.activeRecordingFilename != nil {
                             Button(role: .destructive) {
-                                Task { await appState.stopPlayback(stopServerStream: appState.activeProgIdx != nil) }
+                                Task { await appState.stopPlayback(stopServerStream: appState.playbackMode == .serverHLS && appState.activeProgIdx != nil) }
                             } label: {
                                 Label("Stopp", systemImage: "stop.fill")
                                     .font(.caption.weight(.semibold))
@@ -146,20 +215,35 @@ struct LiveTVView: View {
                         }
 
                         Menu {
-                            ForEach(StreamFormat.allCases) { fmt in
+                            ForEach(PlaybackMode.allCases) { mode in
                                 Button {
-                                    Task { await appState.switchStreamFormat(fmt) }
+                                    Task { await appState.switchPlaybackMode(mode) }
                                 } label: {
                                     HStack {
-                                        Text(fmt.displayName)
-                                        if appState.selectedFormat == fmt {
+                                        Text(mode.displayName)
+                                        if appState.playbackMode == mode {
                                             Image(systemName: "checkmark")
                                         }
                                     }
                                 }
                             }
+                            if appState.playbackMode == .serverHLS {
+                                Divider()
+                                ForEach(StreamFormat.allCases) { fmt in
+                                    Button {
+                                        Task { await appState.switchStreamFormat(fmt) }
+                                    } label: {
+                                        HStack {
+                                            Text(fmt.displayName)
+                                            if appState.selectedFormat == fmt {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         } label: {
-                            Label(appState.selectedFormat.shortLabel, systemImage: "film")
+                            Label(appState.playbackMode.shortLabel, systemImage: "cpu")
                                 .font(.caption.weight(.semibold))
                         }
                         .buttonStyle(.bordered)
@@ -172,14 +256,17 @@ struct LiveTVView: View {
                                     } label: {
                                         HStack {
                                             Text(track.label)
-                                            if appState.selectedAudioIndex == track.index {
+                                            let isSelected = appState.usingVLCPlayer
+                                                ? (Int32(track.index) == appState.vlcController.currentTrackIndex)
+                                                : (appState.selectedAudioIndex == track.index)
+                                            if isSelected {
                                                 Image(systemName: "checkmark")
                                             }
                                         }
                                     }
                                 }
                             } label: {
-                                Label("Spur \(appState.selectedAudioIndex + 1)", systemImage: "speaker.wave.2.fill")
+                                Label("Tonspur", systemImage: "speaker.wave.2.fill")
                                     .font(.caption.weight(.semibold))
                             }
                             .buttonStyle(.bordered)
@@ -188,15 +275,20 @@ struct LiveTVView: View {
                         Button {
                             Task { await appState.toggleInstantRecording() }
                         } label: {
-                            let isRec = appState.status?.recording.active == true
-                            Label(isRec ? "REC Stopp" : "Aufnehmen", systemImage: isRec ? "stop.circle.fill" : "record.circle")
+                            let isRec = appState.playbackMode == .direct
+                                ? appState.isLocalRecording
+                                : (appState.status?.recording.active == true)
+                            let title = appState.playbackMode == .direct
+                                ? (isRec ? "Aufn. Stopp" : "Lokal aufn.")
+                                : (isRec ? "REC Stopp" : "Server REC")
+                            Label(title, systemImage: isRec ? "stop.circle.fill" : "record.circle")
                                 .font(.caption.weight(.semibold))
                         }
                         .buttonStyle(.bordered)
-                        .tint(appState.status?.recording.active == true ? .red : .blue)
-                        .disabled(appState.activeProgIdx == nil && appState.status?.recording.active != true)
+                        .tint((appState.isLocalRecording || appState.status?.recording.active == true) ? .red : .blue)
+                        .disabled(appState.activeProgIdx == nil && !appState.isLocalRecording && appState.status?.recording.active != true)
 
-                        if appState.activeProgIdx != nil {
+                        if appState.playbackMode == .serverHLS && appState.activeProgIdx != nil && appState.companionEnabled && appState.serverReachable {
                             Button {
                                 Task { await appState.saveTimeshift() }
                             } label: {
@@ -222,8 +314,15 @@ struct LiveTVView: View {
     }
 
     private var activeSubtitle: String {
+        if appState.activeLocalRecordingURL != nil {
+            return "Lokale iPhone-Aufnahme (.ts) • MobileVLCKit"
+        }
         if appState.activeRecordingFilename != nil {
-            return "Wiedergabe aus Mediathek (AirPlay & PiP aktiv)"
+            return "Server-Mediathek"
+        }
+        if let ch = appState.activeChannel, !ch.currentShow.isEmpty {
+            let nextPart = ch.nextShow.isEmpty ? "" : " • Danach: \(ch.nextShow)"
+            return "\(ch.currentShow)\(nextPart)"
         }
         if let epg = appState.status?.streaming.epgNow,
            epg.progIdx == appState.activeProgIdx,
@@ -231,17 +330,19 @@ struct LiveTVView: View {
             let nextPart = epg.nextShow.isEmpty ? "" : " • Danach: \(epg.nextShow)"
             return "\(epg.currentShow)\(nextPart)"
         }
-        if let ch = appState.activeChannel, !ch.currentShow.isEmpty {
-            return ch.currentShow
-        }
-        return "Native AVPlayer-Wiedergabe mit AirPlay & Bild-in-Bild"
+        return appState.playbackMode == .direct
+            ? "Direkt-UDP-TS • AES-128-ECB Entschlüsselung auf diesem iPhone"
+            : "Server-HLS (AVPlayer mit AirPlay & Bild-in-Bild)"
     }
 
     private var currentShowProgress: Int? {
+        if let prog = appState.activeChannel?.showProgress, prog > 0 {
+            return prog
+        }
         if let epg = appState.status?.streaming.epgNow, epg.progIdx == appState.activeProgIdx {
             return epg.showProgress
         }
-        return appState.activeChannel?.showProgress
+        return nil
     }
 
     private var filterChipsBar: some View {
@@ -276,12 +377,12 @@ struct LiveTVView: View {
                 Image(systemName: "antenna.radiowaves.left.and.right.slash")
                     .font(.largeTitle)
                     .foregroundColor(.secondary)
-                Text(appState.serverReachable ? "Keine Sender geladen" : "Keine Verbindung zum WISI-Server")
+                Text(appState.isAnyTargetConnected ? "Keine Sender geladen" : "Keine Verbindung zum WISI Dongle / Proxy")
                     .font(.headline)
-                Text("Prüfe Server-IP & Dongle im Tab \"Server\".")
+                Text("Prüfe IP & Ports (:8802 / :8800) im Tab \"System\".")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                Button("Erneut laden") {
+                Button("Direkt verbinden & Sender laden") {
                     Task { await appState.bootstrap() }
                 }
                 .buttonStyle(.borderedProminent)
@@ -304,8 +405,76 @@ struct LiveTVView: View {
             }
             .listStyle(.plain)
             .refreshable {
-                await appState.loadChannels()
+                await appState.loadChannels(forceRefreshFromDongle: true)
             }
+        }
+    }
+}
+
+private struct VLCFullscreenView: View {
+    @EnvironmentObject private var appState: AppState
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.ignoresSafeArea()
+
+            VLCPlayerView(controller: appState.vlcController)
+                .ignoresSafeArea()
+
+            HStack {
+                Button {
+                    onDismiss()
+                } label: {
+                    Label("Zurück", systemImage: "xmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .foregroundColor(.white)
+                }
+
+                Spacer()
+
+                if let ch = appState.activeChannel {
+                    Text(ch.name)
+                        .font(.subheadline.weight(.bold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .foregroundColor(.white)
+                }
+
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await appState.zapChannel(delta: -1) }
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .foregroundColor(.white)
+                    }
+                    Button {
+                        appState.vlcController.togglePause()
+                    } label: {
+                        Image(systemName: appState.vlcController.isPlaying ? "pause.fill" : "play.fill")
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .foregroundColor(.white)
+                    }
+                    Button {
+                        Task { await appState.zapChannel(delta: 1) }
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .foregroundColor(.white)
+                    }
+                }
+            }
+            .padding()
         }
     }
 }

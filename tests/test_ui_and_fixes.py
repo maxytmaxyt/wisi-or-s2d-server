@@ -1011,5 +1011,31 @@ class BugfixRegressionTests(unittest.TestCase):
             self.assertLessEqual(len(text.splitlines()), 125, f"{script_path.name} zu lang")
 
 
+    def test_ios_direct_protocol_and_local_decrypt_project(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        ios_dir = root / "ios" / "WisiTV"
+        expected_files = [
+            ios_dir / "project.yml",
+            ios_dir / "WisiTV" / "Protocol" / "WisiProtocol.swift",
+            ios_dir / "WisiTV" / "Protocol" / "WisiTSDecryptor.swift",
+            ios_dir / "WisiTV" / "Protocol" / "WisiDirectClient.swift",
+            ios_dir / "WisiTV" / "Services" / "LocalTSStreamServer.swift",
+            ios_dir / "WisiTV" / "Views" / "VLCPlayerView.swift",
+            root / ".github" / "workflows" / "build-ios.yml",
+        ]
+        for p in expected_files:
+            self.assertTrue(p.is_file(), f"Fehlende iOS-Datei: {p}")
+
+        project_yml = (ios_dir / "project.yml").read_text(encoding="utf-8")
+        self.assertIn("MobileVLCKit", project_yml)
+        decrypt_swift = (ios_dir / "WisiTV" / "Protocol" / "WisiTSDecryptor.swift").read_text(encoding="utf-8")
+        self.assertIn("import CommonCrypto", decrypt_swift)
+        self.assertIn("kCCOptionECBMode", decrypt_swift)
+        self.assertIn("1234567880ABCDEF1234567880ABCDEF", decrypt_swift)
+        proto_swift = (ios_dir / "WisiTV" / "Protocol" / "WisiProtocol.swift").read_text(encoding="utf-8")
+        self.assertIn("0xA0, 0xCB, 0x03, 0x37", proto_swift)
+        self.assertIn("cmdUdpTsBlock", proto_swift)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,45 @@
 import Foundation
 
-// MARK: - Server Config & Discovery
+// MARK: - Playback & Connection Modes
+
+enum PlaybackMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case direct = "direct"
+    case serverHLS = "server_hls"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .direct:
+            return "Direkt-Protokoll (Lokal entschlüsselt)"
+        case .serverHLS:
+            return "Server HLS (AirPlay / PiP)"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .direct: return "Direkt · Lokal"
+        case .serverHLS: return "Server HLS"
+        }
+    }
+}
+
+enum DirectBufferPreset: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case lowLatency = 250
+    case balanced = 450
+    case wifiStable = 900
+
+    var id: Int { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .lowLatency: return "Schnelles Zappen (250 ms)"
+        case .balanced: return "Ausgewogen (450 ms)"
+        case .wifiStable: return "WLAN-Stabil (900 ms)"
+        }
+    }
+}
 
 enum StreamFormat: String, CaseIterable, Identifiable, Codable, Sendable {
     case ts = "ts"
@@ -51,7 +90,58 @@ struct ServerEndpoint: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-// MARK: - /api/status
+struct DirectTargetEndpoint: Identifiable, Hashable, Codable, Sendable {
+    var host: String
+    var tcpPort: UInt16
+    var udpPort: UInt16
+    var displayName: String
+    var modelName: String
+    var hasCompanionHTTP: Bool
+
+    var id: String { "\(host):\(tcpPort)/\(udpPort)" }
+}
+
+// MARK: - Direct Dongle Info & Live Telemetry
+
+struct DirectDongleInfo: Codable, Hashable, Sendable {
+    var modelName: String = "WISI OR S2D"
+    var tunerType: Int = 26
+    var tunerName: String = "DVB-S2"
+    var hwVersionStr: String = "-"
+    var swVersionStr: String = "-"
+    var loaderVersion: Int = 0
+    var svnRevision: Int = 0
+    var chipId: String = ""
+    var serialId: String = ""
+    var dongleMac: String = ""
+    var dongleIp: String = ""
+    var clientIp: String = ""
+}
+
+struct DirectStreamStats: Sendable {
+    var progIdx: Int = 0
+    var blocks: Int = 0
+    var pulls: Int = 0
+    var bytes: Int64 = 0
+    var kbps: Double = 0
+    var elapsedSeconds: Double = 0
+    var decryptedPackets: Int64 = 0
+    var encryptedPackets: Int64 = 0
+    var clearPackets: Int64 = 0
+    var syncDrops: Int64 = 0
+}
+
+struct LocalRecordingItem: Identifiable, Hashable, Sendable {
+    let url: URL
+    let filename: String
+    let sizeBytes: Int64
+    let createdAt: Date
+
+    var id: String { url.path }
+    var sizeMb: Double { Double(sizeBytes) / 1_048_576.0 }
+}
+
+// MARK: - /api/status (Optional Companion Server)
 
 struct ServerStatus: Codable, Sendable {
     let connected: Bool
@@ -166,18 +256,23 @@ struct RecordingStatus: Codable, Sendable {
 
 struct VirtualDongleStatus: Codable, Sendable {
     let running: Bool?
-    let activeClient: String?
+    let clientConnected: Bool?
+    let clientIp: String?
     let streaming: Bool?
     let activeChannel: String?
+    let udpBlocks: Int?
+    let kbps: Double?
 
     enum CodingKeys: String, CodingKey {
-        case running, streaming
-        case activeClient = "active_client"
+        case running, streaming, kbps
+        case clientConnected = "client_connected"
+        case clientIp = "client_ip"
         case activeChannel = "active_channel"
+        case udpBlocks = "udp_blocks"
     }
 }
 
-// MARK: - /api/channels
+// MARK: - Channels
 
 struct ChannelsResponse: Codable, Sendable {
     let success: Bool
@@ -199,12 +294,12 @@ struct ChannelItem: Codable, Identifiable, Hashable, Sendable {
     let isRadio: Bool
     let isEncrypted: Bool
     let chType: String
-    let isFavorite: Bool
-    let currentShow: String
-    let currentTime: String
-    let nextShow: String
-    let showProgress: Int
-    let showRemainingMin: Int
+    var isFavorite: Bool
+    var currentShow: String
+    var currentTime: String
+    var nextShow: String
+    var showProgress: Int
+    var showRemainingMin: Int
 
     var id: Int { progIdx }
 
@@ -226,7 +321,7 @@ struct ChannelItem: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-// MARK: - /api/epg & /api/epg/detail
+// MARK: - EPG & Details
 
 struct EpgResponse: Codable, Sendable {
     let success: Bool
@@ -294,9 +389,14 @@ struct EpgEventItem: Codable, Identifiable, Hashable, Sendable {
         }
         return max(5, hours * 60 + mins)
     }
+
+    var endDate: Date? {
+        guard let start = startDate else { return nil }
+        return start.addingTimeInterval(TimeInterval(durationMinutes * 60))
+    }
 }
 
-// MARK: - /api/recordings & /api/timers
+// MARK: - Server Recordings & Timers (Optional Companion)
 
 struct RecordingsResponse: Codable, Sendable {
     let success: Bool

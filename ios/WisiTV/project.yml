@@ -6,17 +6,22 @@ options:
   createIntermediateGroups: true
   defaultConfig: Release
 
+packages:
+  MobileVLCKit:
+    url: https://github.com/showbie/MobileVLCKit-SPM.git
+    exactVersion: "3.7.3"
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "2"
     GENERATE_INFOPLIST_FILE: NO
     CODE_SIGN_STYLE: Manual
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
-    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_IDENTITY: ""
 
 targets:
   WisiTV:
@@ -35,8 +40,29 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        CLANG_CXX_LANGUAGE_STANDARD: "c++14"
+        CLANG_CXX_LIBRARY: "libc++"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ObjC"
     dependencies:
+      - package: MobileVLCKit
+        product: MobileVLCKit
       - sdk: AVKit.framework
       - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CFNetwork.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreText.framework
       - sdk: MediaPlayer.framework
       - sdk: Network.framework
+      - sdk: OpenGLES.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: VideoToolbox.framework
+      - sdk: libc++.tbd
+      - sdk: libxml2.tbd
+      - sdk: libz.tbd
+      - sdk: libbz2.tbd
+      - sdk: libiconv.tbd

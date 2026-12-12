@@ -19,7 +19,7 @@ struct EPGView: View {
         let source = base.isEmpty ? appState.channels : base
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return source }
-        return source.filter { ch in
+        return appState.channels.filter { ch in
             if ch.name.lowercased().contains(q) { return true }
             let evs = appState.epgByServiceId[ch.serviceId] ?? []
             return evs.contains { $0.displayTitle.lowercased().contains(q) }
@@ -28,44 +28,62 @@ struct EPGView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                if let progress = appState.epgFetchProgressText {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .scaleEffect(0.85)
+                        Text(progress)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color(.secondarySystemBackground))
+                }
+
                 if appState.epgByServiceId.isEmpty && appState.channels.isEmpty {
                     VStack(spacing: 12) {
+                        Spacer()
                         Image(systemName: "calendar")
                             .font(.largeTitle)
                             .foregroundColor(.secondary)
                         Text("Noch keine EPG-Daten geladen")
                             .font(.headline)
-                        Button("EPG vom Server laden") {
+                        Button("EPG direkt vom Dongle laden") {
                             Task {
                                 isRefreshing = true
-                                await appState.loadEPG(forceRefresh: true)
+                                await appState.loadEPG(forceRefresh: true, priorityQuery: searchQuery)
                                 isRefreshing = false
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        Spacer()
                     }
                 } else {
                     List {
                         ForEach(visibleChannels) { ch in
                             Section {
-                                let events = (appState.epgByServiceId[ch.serviceId] ?? []).prefix(8)
+                                let events = (appState.epgByServiceId[ch.serviceId] ?? []).prefix(10)
                                 if events.isEmpty {
-                                    if !ch.currentShow.isEmpty {
-                                        HStack {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(ch.currentShow)
-                                                    .font(.subheadline.weight(.medium))
-                                                Text(ch.currentTime)
-                                                    .font(.caption)
-                                                    .foregroundColor(.secondary)
-                                            }
-                                            Spacer()
-                                        }
-                                    } else {
-                                        Text("Noch keine Sendungsdaten")
+                                    HStack {
+                                        Text("Noch kein EPG geladen")
                                             .font(.caption)
                                             .foregroundColor(.secondary)
+                                        Spacer()
+                                        if appState.directConnected {
+                                            Button("Jetzt abrufen") {
+                                                Task {
+                                                    let ok = await appState.fetchSingleChannelEPGDirect(ch)
+                                                    if !ok {
+                                                        appState.showToast("Keine EPG-Daten für \(ch.name) im Dongle-Cache")
+                                                    }
+                                                }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                        }
                                     }
                                 } else {
                                     ForEach(Array(events)) { ev in
@@ -119,18 +137,18 @@ struct EPGView: View {
                     }
                     .listStyle(.insetGrouped)
                     .refreshable {
-                        await appState.loadEPG(forceRefresh: false)
+                        await appState.loadEPG(forceRefresh: true, priorityQuery: searchQuery)
                     }
                 }
             }
-            .navigationTitle("EPG Programm")
+            .navigationTitle("EPG Direkt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         Task {
                             isRefreshing = true
-                            await appState.loadEPG(forceRefresh: true)
+                            await appState.loadEPG(forceRefresh: true, priorityQuery: searchQuery)
                             isRefreshing = false
                         }
                     } label: {
@@ -144,8 +162,8 @@ struct EPGView: View {
             }
             .searchable(text: $searchQuery, prompt: "Sendung oder Sender filtern")
             .task {
-                if appState.epgByServiceId.isEmpty {
-                    await appState.loadEPG()
+                if appState.epgByServiceId.isEmpty && !appState.channels.isEmpty {
+                    await appState.loadEPG(forceRefresh: false)
                 }
             }
             .sheet(item: $selectedContext) { ctx in
@@ -164,7 +182,7 @@ private struct EpgDetailSheet: View {
     let event: EpgEventItem
     let onPlayChannel: (ChannelItem) -> Void
 
-    @State private var descriptionText = "Lade Sendungsbeschreibung…"
+    @State private var descriptionText = "Lade Beschreibung direkt via 0xF6/0x35…"
     @State private var isScheduling = false
     @State private var conflictAlternatives: [TimerAlternative] = []
     @State private var conflictMessage: String?
@@ -197,19 +215,21 @@ private struct EpgDetailSheet: View {
                         dismiss()
                         onPlayChannel(channel)
                     } label: {
-                        Label("Sender jetzt live abspielen", systemImage: "play.fill")
+                        Label("Sender direkt lokal entschlüsseln & starten", systemImage: "play.fill")
                     }
 
-                    Button {
-                        Task { await scheduleTimer() }
-                    } label: {
-                        if isScheduling {
-                            ProgressView("Programmiere Timer…")
-                        } else {
-                            Label("Als Aufnahme-Timer programmieren", systemImage: "record.circle")
+                    if appState.companionEnabled && appState.serverReachable {
+                        Button {
+                            Task { await scheduleTimer() }
+                        } label: {
+                            if isScheduling {
+                                ProgressView("Programmiere Server-Timer…")
+                            } else {
+                                Label("Als Server-Timer programmieren", systemImage: "record.circle")
+                            }
                         }
+                        .disabled(isScheduling || event.startDate == nil)
                     }
-                    .disabled(isScheduling || event.startDate == nil)
                 }
 
                 if let msg = conflictMessage {
@@ -243,7 +263,7 @@ private struct EpgDetailSheet: View {
             .task {
                 if let eid = event.eventId, eid > 0 {
                     do {
-                        let desc = try await appState.api.fetchEPGDetail(progIdx: channel.progIdx, eventId: eid)
+                        let desc = try await appState.fetchEPGDetailDirectOrServer(progIdx: channel.progIdx, eventId: eid)
                         descriptionText = desc.isEmpty ? "Keine weitere Beschreibung vom Sender übertragen." : desc
                     } catch {
                         descriptionText = "Beschreibung konnte nicht geladen werden: \(error.localizedDescription)"

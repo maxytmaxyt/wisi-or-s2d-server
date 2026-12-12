@@ -1,8 +1,9 @@
 import SwiftUI
 
 private enum MediaSectionTab: String, CaseIterable, Identifiable {
-    case recordings = "Aufnahmen"
-    case timers = "Timer"
+    case local = "iPhone Lokal"
+    case serverRec = "Server-Archiv"
+    case timers = "Server-Timer"
     var id: String { rawValue }
 }
 
@@ -10,8 +11,15 @@ struct RecordingsTimersView: View {
     @EnvironmentObject private var appState: AppState
     let onOpenPlayer: () -> Void
 
-    @State private var selectedSection: MediaSectionTab = .recordings
+    @State private var selectedSection: MediaSectionTab = .local
     @State private var showNewTimerSheet = false
+
+    private let dateFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateStyle = .short
+        fmt.timeStyle = .short
+        return fmt
+    }()
 
     var body: some View {
         NavigationStack {
@@ -25,29 +33,39 @@ struct RecordingsTimersView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
-                if selectedSection == .recordings {
-                    recordingsList
-                } else {
+                switch selectedSection {
+                case .local:
+                    localRecordingsList
+                case .serverRec:
+                    serverRecordingsList
+                case .timers:
                     timersList
                 }
             }
-            .navigationTitle("Mediathek & Timer")
+            .navigationTitle("Aufnahmen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    if selectedSection == .timers {
+                    switch selectedSection {
+                    case .local:
                         Button {
-                            showNewTimerSheet = true
+                            appState.reloadLocalRecordings()
                         } label: {
-                            Image(systemName: "plus")
+                            Image(systemName: "arrow.clockwise")
                         }
-                        .accessibilityLabel("Neuer Timer")
-                    } else {
+                    case .serverRec:
                         Button {
                             Task { await appState.loadRecordings() }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
+                    case .timers:
+                        Button {
+                            showNewTimerSheet = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .disabled(!appState.companionEnabled || !appState.serverReachable)
                     }
                 }
             }
@@ -56,27 +74,110 @@ struct RecordingsTimersView: View {
                     .environmentObject(appState)
             }
             .task {
-                await appState.loadRecordings()
-                await appState.loadTimers()
+                appState.reloadLocalRecordings()
+                if appState.companionEnabled {
+                    await appState.loadRecordings()
+                    await appState.loadTimers()
+                }
             }
         }
     }
 
     @ViewBuilder
-    private var recordingsList: some View {
-        if appState.recordings.isEmpty {
+    private var localRecordingsList: some View {
+        if appState.localRecordings.isEmpty {
+            VStack(spacing: 12) {
+                Spacer()
+                Image(systemName: "iphone.and.arrow.forward")
+                    .font(.largeTitle)
+                    .foregroundColor(.secondary)
+                Text("Noch keine lokalen Aufnahmen")
+                    .font(.headline)
+                Text("Starte im Live-TV-Player „Lokal aufn.“ – die entschlüsselten TS-Daten werden direkt auf diesem iPhone gespeichert.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                Spacer()
+            }
+        } else {
+            List {
+                ForEach(appState.localRecordings) { rec in
+                    HStack(spacing: 12) {
+                        Button {
+                            appState.playLocalRecording(rec)
+                            onOpenPlayer()
+                        } label: {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(Color.green.opacity(0.16))
+                                    Image(systemName: "play.fill")
+                                        .foregroundColor(.green)
+                                }
+                                .frame(width: 56, height: 42)
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(rec.filename)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(2)
+                                    Text(String(format: "%.1f MB • %@ • Entschlüsselt (.ts)", rec.sizeMb, dateFormatter.string(from: rec.createdAt)))
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        ShareLink(item: rec.url) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.title3)
+                        }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            appState.deleteLocalRecording(rec)
+                        } label: {
+                            Label("Löschen", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .refreshable {
+                appState.reloadLocalRecordings()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var serverRecordingsList: some View {
+        if !appState.companionEnabled || !appState.serverReachable {
+            VStack(spacing: 10) {
+                Spacer()
+                Image(systemName: "externaldrive.badge.wifi")
+                    .font(.largeTitle)
+                    .foregroundColor(.secondary)
+                Text("Kein Dell-Companion-Server verbunden")
+                    .font(.headline)
+                Text("Optional im Tab „System“ unter Dell Server Companion (:8888) aktivierbar.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                Spacer()
+            }
+        } else if appState.recordings.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
                 Image(systemName: "film")
                     .font(.largeTitle)
                     .foregroundColor(.secondary)
-                Text("Noch keine Aufnahmen")
+                Text("Keine Aufnahmen im Server-Archiv")
                     .font(.headline)
-                Text("Starte im Live-TV eine Aufnahme oder programmiere einen Timer.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
                 Spacer()
             }
         } else {
@@ -163,7 +264,22 @@ struct RecordingsTimersView: View {
 
     @ViewBuilder
     private var timersList: some View {
-        if appState.timers.isEmpty {
+        if !appState.companionEnabled || !appState.serverReachable {
+            VStack(spacing: 10) {
+                Spacer()
+                Image(systemName: "timer")
+                    .font(.largeTitle)
+                    .foregroundColor(.secondary)
+                Text("Server-Timer benötigen Dell-Server (:8888)")
+                    .font(.headline)
+                Text("Im Direkt-Modus kannst du Sendungen jederzeit direkt aufs iPhone aufnehmen.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                Spacer()
+            }
+        } else if appState.timers.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
                 Image(systemName: "timer")
@@ -304,7 +420,7 @@ private struct NewTimerSheet: View {
             )
             appState.showToast(res.message, level: res.success ? .success : .error)
             await appState.loadTimers()
-            if res.success { dismiss() }
+            dismiss()
         } catch {
             errorMsg = error.localizedDescription
         }

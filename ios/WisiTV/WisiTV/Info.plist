@@ -35,7 +35,7 @@
 		<string>_https._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>WISI TV sucht deinen WISI OR S2D Server im lokalen Heimnetzwerk, weckt ihn per Wake-on-LAN und empfängt Live-TV-Streams.</string>
+	<string>WISI TV verbindet sich direkt mit deinem WISI OR S2D Receiver oder Proxy im Heimnetz, weckt optional den Server per Wake-on-LAN und entschlüsselt Live-TV lokal auf deinem Gerät.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

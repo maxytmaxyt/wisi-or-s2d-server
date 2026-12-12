@@ -27,9 +27,25 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Cache SwiftPM Packages (MobileVLCKit)
+        uses: actions/cache@v4
+        with:
+          path: ios/WisiTV/.spm-packages
+          key: ${{ runner.os }}-spm-${{ hashFiles('ios/WisiTV/project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
       - name: Generate Xcode Project
         working-directory: ios/WisiTV
         run: xcodegen generate
+
+      - name: Resolve Swift Package Dependencies
+        working-directory: ios/WisiTV
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project WisiTV.xcodeproj \
+            -scheme WisiTV \
+            -clonedSourcePackagesDirPath .spm-packages
 
       - name: Build Unsigned Release Archive
         working-directory: ios/WisiTV
@@ -40,6 +56,7 @@ jobs:
             -configuration Release \
             -archivePath build/WisiTV.xcarchive \
             -destination "generic/platform=iOS" \
+            -clonedSourcePackagesDirPath .spm-packages \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
