@@ -3,6 +3,16 @@ import Combine
 import Foundation
 import MediaPlayer
 
+enum ToastLevel: Sendable {
+    case info, success, error
+}
+
+struct ToastBanner: Equatable, Sendable {
+    let id = UUID()
+    let text: String
+    let level: ToastLevel
+}
+
 private final class LocalTSRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var handle: FileHandle?
