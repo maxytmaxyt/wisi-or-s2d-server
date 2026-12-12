@@ -65,7 +65,7 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         var items = [AudioTrack]()
         for (i, idNum) in rawIds.enumerated() {
             let trackId = idNum.intValue
-            if trackId < 0 { continue } // Disabled (-1) ausfiltern
+            if trackId < 0 { continue }
             let title = i < names.count ? names[i] : "Tonspur \(items.count + 1)"
             items.append(AudioTrack(
                 index: trackId,
@@ -103,19 +103,47 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
     }
 }
 
+/// Host-UIView, das beim Größenwechsel (Inline ↔ Vollbild / Rotation) alle
+/// internen LibVLC-Sublayers/-Views mitzieht, ohne `drawable` neu zu setzen.
+final class VLCCanvasView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
+        autoresizesSubviews = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        backgroundColor = .black
+        clipsToBounds = true
+        autoresizesSubviews = true
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for subview in subviews {
+            subview.frame = bounds
+        }
+    }
+}
+
 struct VLCPlayerView: UIViewRepresentable {
     @ObservedObject var controller: VLCPlayerController
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
-        view.backgroundColor = .black
+    func makeUIView(context: Context) -> VLCCanvasView {
+        let view = VLCCanvasView(frame: .zero)
         controller.mediaPlayer.drawable = view
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
+    func updateUIView(_ uiView: VLCCanvasView, context: Context) {
         if (controller.mediaPlayer.drawable as AnyObject?) !== uiView {
             controller.mediaPlayer.drawable = uiView
+        }
+        DispatchQueue.main.async {
+            uiView.setNeedsLayout()
+            uiView.layoutIfNeeded()
         }
     }
 }
