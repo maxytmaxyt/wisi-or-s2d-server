@@ -4,15 +4,28 @@ pages.py – Modulares HTML-Rendering für die Unterseiten der WISI Web-UI
 """
 from __future__ import annotations
 
-import time
 from functools import partial
+import hashlib
+import time
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse
 
 from .state import STATIC_DIR
 
-_ASSET_VERSION = str(int(time.time()))
+def _compute_asset_version() -> str:
+    h = hashlib.sha1()
+    for p in sorted(STATIC_DIR.rglob("*")):
+        if p.is_file():
+            try:
+                st = p.stat()
+                h.update(f"{p.name}:{st.st_mtime_ns}:{st.st_size};".encode("utf-8"))
+            except OSError:
+                continue
+    return h.hexdigest()[:10] or str(int(time.time()))
+
+
+_ASSET_VERSION = _compute_asset_version()
 _BASE_CSS = ("tokens.css", "header.css", "gauges.css", "buttons.css", "nav.css", "cards.css")
 _BASE_JS = ("core.js", "nav_fast.js", "connection.js", "status_panels.js", "status_poll.js", "pwa_install.js")
 

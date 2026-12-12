@@ -48,9 +48,16 @@
     document.head.appendChild(s);
   }
 
+  document.addEventListener('click', ev => {
+    document.querySelectorAll('details.tv-more-menu[open]').forEach(d => {
+      if (!d.contains(ev.target)) d.removeAttribute('open');
+    });
+  });
+
   window.addEventListener('DOMContentLoaded', () => {
     const st = window.swrCacheGet('status');
     if (st) {
+      if (typeof window.applyStatusSnapshot === 'function') window.applyStatusSnapshot(st);
       if (Array.isArray(st.channels)) _setTextCached('tabCountChannels', String(st.channels.length));
       if (typeof st.channel_count === 'number') _setTextCached('tabCountChannels', String(st.channel_count));
       if (typeof st.epg_count === 'number') _setTextCached('tabCountEpg', String(st.epg_count));

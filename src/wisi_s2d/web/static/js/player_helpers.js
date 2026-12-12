@@ -64,7 +64,10 @@ function ensureMpegtsLoaded() {
   return _mpegtsLoadPromise;
 }
 
-function setStandbyVisible(v) { document.getElementById('videoStandby')?.classList.toggle('hidden', !v); }
+function setStandbyVisible(v) {
+  document.getElementById('videoStandby')?.classList.toggle('hidden', !v);
+  document.getElementById('playerMetricsBox')?.classList.toggle('is-idle', Boolean(v));
+}
 
 function setTimeshiftEnabled(en) {
   const bar = document.getElementById('timeshiftBar');

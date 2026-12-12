@@ -38,3 +38,17 @@
 
 #toast.toast-error { border-left-color: var(--accent-danger); }
 #toast.toast-success { border-left-color: var(--accent); }
+
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.tv-more-menu { position: relative; }
+.tv-more-menu summary { list-style: none; user-select: none; }
+.tv-more-menu summary::-webkit-details-marker { display: none; }
+.tv-more-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+  min-width: 168px; background: var(--card); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-card);
+  padding: 6px; display: flex; flex-direction: column; gap: 4px;
+}
+.tv-more-pop.up { top: auto; bottom: calc(100% + 6px); }
+.tv-more-pop button, .tv-more-pop .btn-like { width: 100%; justify-content: flex-start; }

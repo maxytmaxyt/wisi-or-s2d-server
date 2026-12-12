@@ -92,6 +92,7 @@ async function deleteRecording(idx) {
 document.addEventListener('click', ev => {
   const btn = ev.target.closest('#recordingsList button[data-act]');
   if (!btn) return;
+  btn.closest('details')?.removeAttribute('open');
   const { recIdx: idx, act } = btn.dataset;
   if (act === 'move' && typeof openMoveModal === 'function') openMoveModal(idx);
   else if (act === 'mp4') _postRecAction('/api/recordings/convert', idx, 'Wandle nach MP4 um:', 'Fertig');

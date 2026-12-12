@@ -46,6 +46,7 @@
   background: var(--card-subtle); border: 1px solid var(--border);
   padding: 8px 12px; border-radius: var(--radius-md); font-size: 0.72rem; color: var(--text-muted);
 }
+.stream-metrics.is-idle { display: none; }
 .stream-metrics strong {
   color: var(--text); display: block; font-size: 0.88rem;
   font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 1px;
@@ -55,18 +56,6 @@
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
 }
 .player-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-
-.tv-more-menu { position: relative; }
-.tv-more-menu summary { list-style: none; user-select: none; }
-.tv-more-menu summary::-webkit-details-marker { display: none; }
-.tv-more-pop {
-  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30;
-  min-width: 155px; background: var(--card); border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md); box-shadow: var(--shadow-card);
-  padding: 6px; display: flex; flex-direction: column; gap: 4px;
-}
-.channels-toolbar-actions .tv-more-pop { top: calc(100% + 6px); bottom: auto; }
-.tv-more-pop button, .tv-more-pop .btn-like { width: 100%; justify-content: flex-start; }
 
 .qr-handover-box {
   display: none; padding: 12px; background: var(--card-subtle);

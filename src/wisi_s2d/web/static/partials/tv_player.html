@@ -40,7 +40,7 @@
       </div>
     </div>
 
-    <div class="stream-metrics">
+    <div id="playerMetricsBox" class="stream-metrics is-idle">
       <div><span>Bitrate</span><strong id="metricBitrate">0 KB/s</strong></div>
       <div><span>Empfangen</span><strong id="metricBytes">0.0 MB</strong></div>
       <div><span>Laufzeit</span><strong id="metricDuration">00:00</strong></div>
@@ -81,7 +81,7 @@
       </div>
       <details class="tv-more-menu">
         <summary class="btn-like secondary sm">Teilen &#9662;</summary>
-        <div class="tv-more-pop">
+        <div class="tv-more-pop up">
           <button type="button" class="secondary sm" onclick="openQrHandover(); this.closest('details').open=false;">Handy (QR)</button>
           <button type="button" class="secondary sm" onclick="openInVlc(); this.closest('details').open=false;">In VLC öffnen</button>
           <button type="button" class="secondary sm" onclick="copyStreamUrl(); this.closest('details').open=false;">URL kopieren</button>

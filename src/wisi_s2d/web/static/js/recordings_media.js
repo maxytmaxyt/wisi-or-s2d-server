@@ -55,13 +55,14 @@ function _buildRecRowHtml(r, idx) {
   const codecTxt = r.video_codec ? `<span class="tag neutral mono">${escapeHtml(r.video_codec)}${r.resolution ? ' ' + escapeHtml(r.resolution) : ''}</span>` : '';
   const playUrl = `/?play_rec=${enc}${r.location ? '&loc=' + encodeURIComponent(r.location) : ''}${r.folder ? '&folder=' + encodeURIComponent(r.folder) : ''}`;
   const thumb = `<div class="rec-thumb-wrap"><img class="rec-thumb" loading="lazy" src="/api/recordings/thumb/${enc}${qs}" alt="" onerror="this.style.display='none'"></div>`;
+  const moreItems = `${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="mp4" data-rec-idx="${idx}">Als MP4 speichern</button>`}
+    <button type="button" class="secondary sm" data-act="trim" data-rec-idx="${idx}">Schneiden…</button>
+    ${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="decrypt" data-rec-idx="${idx}">Entschlüsseln</button>`}
+    <button type="button" class="secondary sm" data-act="nas" data-rec-idx="${idx}">Ins NAS exportieren</button>
+    <a class="btn-link" href="/api/recordings/${enc}${qs}" download><span class="btn-like secondary sm">Download</span></a>`;
   const actions = `<a class="btn-link" href="${playUrl}"><span class="btn-like primary sm">Abspielen</span></a>
     <button type="button" class="secondary sm" data-act="move" data-rec-idx="${idx}">Verschieben</button>
-    ${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="mp4" data-rec-idx="${idx}">MP4</button>`}
-    <button type="button" class="secondary sm" data-act="trim" data-rec-idx="${idx}">Schnitt</button>
-    ${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="decrypt" data-rec-idx="${idx}">Entschl.</button>`}
-    <button type="button" class="secondary sm" data-act="nas" data-rec-idx="${idx}">NAS</button>
-    <a class="btn-link" href="/api/recordings/${enc}${qs}" download><span class="btn-like secondary sm">Download</span></a>
+    <details class="tv-more-menu"><summary class="btn-like secondary sm">Aktionen &#9662;</summary><div class="tv-more-pop">${moreItems}</div></details>
     <button type="button" class="danger sm" data-act="del" data-rec-idx="${idx}">Löschen</button>`;
   return `<div class="item-row" draggable="true" data-rec-idx="${idx}">${thumb}<div class="item-info">
     <div class="rec-card-head"><span class="rec-drag-handle" title="Ziehen zum Verschieben">&#8942;&#8942;</span>${badge}${locTag}${folderTag}<span class="item-title">${escapeHtml(r.filename)}</span></div>

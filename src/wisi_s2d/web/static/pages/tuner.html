@@ -1,51 +1,55 @@
-<section id="page-tuner" class="page-section">
+<section id="page-tuner" class="page-section stack-lg">
+  <div class="channels-card">
+    <div class="card-header-row" style="flex-wrap:wrap;">
+      <div>
+        <h3>Tuner-Empfang &amp; Sat-Ausrichtung</h3>
+        <p class="card-subtitle">Live-Pegel zum Ausrichten der Schüssel / Kabelprüfung. Hohes AGC (100%) bei niedrigem SNR deutet oft auf Fehlausrichtung, Steckerverlust oder Verstärker-Übersteuerung hin.</p>
+      </div>
+      <div class="signal-gauges" aria-label="Tuner-Live-Signal">
+        <div class="gauge"><span>AGC</span><div class="gauge-bar-bg"><div id="tunerGaugeAgc" class="gauge-bar-val"></div></div><strong id="tunerValAgc">0%</strong></div>
+        <div class="gauge"><span>SNR</span><div class="gauge-bar-bg"><div id="tunerGaugeSnr" class="gauge-bar-val"></div></div><strong id="tunerValSnr">0%</strong></div>
+        <span id="tunerGaugeLock" class="badge">Kein Lock</span>
+      </div>
+    </div>
+  </div>
+
   <div class="grid-2">
     <div class="channels-card">
-      <h3>Transponder manuell einstellen</h3>
+      <div>
+        <h3>Transponder manuell einstellen</h3>
+        <p class="card-subtitle">Astra 19.2°E Schnellwahl oder eigene Transponder-Werte.</p>
+      </div>
       <div class="preset-row" aria-label="Astra 19.2E Presets">
         <button type="button" class="secondary sm" onclick="applyTransponderPreset(11362, 'H', 22000, 192)">ZDF HD (11362 H)</button>
         <button type="button" class="secondary sm" onclick="applyTransponderPreset(11494, 'H', 22000, 192)">Das Erste HD (11494 H)</button>
-        <button type="button" class="secondary sm" onclick="applyTransponderPreset(12188, 'H', 27500, 192)">RTL SD (12188 H)</button>
-        <button type="button" class="secondary sm" onclick="applyTransponderPreset(12545, 'H', 22000, 192)">ProSieben SD (12545 H)</button>
+        <button type="button" class="secondary sm" onclick="applyTransponderPreset(12188, 'H', 27500, 192)">RTL (12188 H)</button>
+        <button type="button" class="secondary sm" onclick="applyTransponderPreset(12545, 'H', 22000, 192)">ProSieben (12545 H)</button>
       </div>
       <div class="form-group">
         <label for="tuneFreq">Frequenz (MHz, z. B. 11362 für ZDF HD)</label>
         <input type="number" id="tuneFreq" value="11362">
       </div>
       <div class="form-row">
-        <div class="form-group" style="flex:1;">
-          <label for="tunePol">Polarisation</label>
-          <select id="tunePol">
-            <option value="H" selected>Horizontal (18V)</option>
-            <option value="V">Vertikal (13V)</option>
-          </select>
-        </div>
-        <div class="form-group" style="flex:1;">
-          <label for="tuneSr">Symbolrate (kS/s)</label>
-          <input type="number" id="tuneSr" value="22000">
-        </div>
+        <div class="form-group" style="flex:1;"><label for="tunePol">Polarisation</label><select id="tunePol"><option value="H" selected>Horizontal (18V)</option><option value="V">Vertikal (13V)</option></select></div>
+        <div class="form-group" style="flex:1;"><label for="tuneSr">Symbolrate (kS/s)</label><input type="number" id="tuneSr" value="22000"></div>
       </div>
-      <div class="form-group">
-        <label for="tuneSat">Satellit (Zehntelgrad, z. B. 192 = Astra 19.2°E)</label>
-        <input type="number" id="tuneSat" value="192">
-      </div>
-      <div>
-        <button type="button" class="primary" onclick="tuneTransponder()">Transponder einstellen</button>
-      </div>
+      <div class="form-group"><label for="tuneSat">Satellit (Zehntelgrad, z. B. 192 = Astra 19.2°E)</label><input type="number" id="tuneSat" value="192"></div>
+      <div><button type="button" class="primary sm" onclick="tuneTransponder()">Transponder einstellen</button></div>
     </div>
 
     <div class="channels-card">
-      <h3>Sendersuchlauf starten</h3>
-      <div class="form-group">
-        <label for="scanMode">Suchmodus</label>
+      <div>
+        <h3>Sendersuchlauf starten</h3>
+        <p class="card-subtitle">Einzelner Transponder, automatischer Blindscan oder NIT-Suche.</p>
+      </div>
+      <div class="form-group"><label for="scanMode">Suchmodus</label>
         <select id="scanMode">
           <option value="0" selected>Manueller Transponder-Suchlauf</option>
           <option value="1">Automatischer Blindscan</option>
           <option value="2">Netzwerksuche (NIT Scan)</option>
         </select>
       </div>
-      <div class="form-group">
-        <label for="scanFilter">Filter</label>
+      <div class="form-group"><label for="scanFilter">Filter</label>
         <select id="scanFilter">
           <option value="0" selected>Alle Sender (FTA &amp; Verschlüsselt)</option>
           <option value="1">Nur freie Sender (FTA)</option>
@@ -55,21 +59,13 @@
         </select>
       </div>
       <div class="form-row">
-        <button type="button" id="btnScanStart" class="primary" onclick="startScan()">Suchlauf starten</button>
-        <button type="button" id="btnScanStop" class="danger" onclick="stopScan()">Abbrechen</button>
+        <button type="button" id="btnScanStart" class="primary sm" onclick="startScan()">Suchlauf starten</button>
+        <button type="button" id="btnScanStop" class="danger sm" onclick="stopScan()">Abbrechen</button>
       </div>
       <div id="scanBox" class="scan-progress-box" style="display:none;">
-        <div class="scan-header">
-          <span id="scanStatusLabel">Suchlauf-Fortschritt</span>
-          <strong id="scanProgressText">0%</strong>
-        </div>
-        <div class="gauge-bar-bg scan-bar-bg">
-          <div id="scanProgressBar" class="gauge-bar-val"></div>
-        </div>
-        <div class="scan-meta">
-          <span>Gefunden: <strong id="scanTvCount">0</strong> TV, <strong id="scanRadioCount">0</strong> Radio</span>
-          <span id="scanFreqText"></span>
-        </div>
+        <div class="scan-header"><span id="scanStatusLabel">Suchlauf-Fortschritt</span><strong id="scanProgressText">0%</strong></div>
+        <div class="gauge-bar-bg scan-bar-bg"><div id="scanProgressBar" class="gauge-bar-val"></div></div>
+        <div class="scan-meta"><span>Gefunden: <strong id="scanTvCount">0</strong> TV, <strong id="scanRadioCount">0</strong> Radio</span><span id="scanFreqText"></span></div>
       </div>
     </div>
   </div>

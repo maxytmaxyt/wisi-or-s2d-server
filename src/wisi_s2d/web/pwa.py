@@ -113,7 +113,7 @@ def render_manifest_json(start_url: str = "/", short_name: str = "WISI S2D", nam
 
 
 def render_service_worker_js() -> str:
-    return """const CACHE_NAME = 'wisi-s2d-shell-v1';
+    return """const CACHE_NAME = 'wisi-s2d-shell-v2';
 const SHELL_URLS = ['/', '/epg', '/tuner', '/recordings', '/system', '/clip', '/static/icon.svg'];
 
 self.addEventListener('install', (event) => {

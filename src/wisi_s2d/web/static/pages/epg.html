@@ -1,4 +1,4 @@
-<section id="page-epg" class="page-section">
+<section id="page-epg" class="page-section stack-lg">
   <div class="channels-card">
     <div class="epg-toolbar">
       <div>
@@ -7,7 +7,8 @@
       </div>
       <div class="epg-toolbar-actions">
         <div class="search-input-wrap">
-          <input type="text" id="epgSearch" class="search-input" placeholder="Sendung oder Sender filtern…" aria-label="EPG durchsuchen" oninput="debouncedRenderEpg()">
+          <input type="text" id="epgSearch" class="search-input" placeholder="Sendung oder Sender filtern…" aria-label="EPG durchsuchen" oninput="document.getElementById('epgSearchClear').style.display=this.value?'block':'none';debouncedRenderEpg();">
+          <button type="button" id="epgSearchClear" class="search-clear-btn" onclick="document.getElementById('epgSearch').value='';this.style.display='none';renderEpg();" aria-label="Suche leeren">&times;</button>
         </div>
         <button type="button" id="btnEpgCards" class="primary sm" onclick="setEpgView('cards')">Karten</button>
         <button type="button" id="btnEpgTimeline" class="secondary sm" onclick="setEpgView('timeline')">Zeitleiste</button>
@@ -15,8 +16,6 @@
       </div>
     </div>
     <div id="epgTimeline" class="epg-timeline" style="display:none;"></div>
-    <div id="epgGrid" class="epg-grid">
-      <p class="empty-msg">Lade EPG-Daten…</p>
-    </div>
+    <div id="epgGrid" class="epg-grid"><p class="empty-msg">Lade EPG-Daten…</p></div>
   </div>
 </section>

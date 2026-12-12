@@ -34,7 +34,9 @@ function _updateProxyBadge(vd) {
 function _updateStreamingMetrics(streaming) {
   if (!document.getElementById('metricBitrate')) return;
   const curIdx = typeof activeProgIdx !== 'undefined' ? activeProgIdx : null;
+  const mBox = document.getElementById('playerMetricsBox');
   if (streaming && streaming.is_streaming) {
+    if (mBox) mBox.classList.remove('is-idle');
     const kb = Math.round(streaming.kbps || 0);
     _setTextCached('metricBitrate', `${kb} KB/s (${(kb * 8 / 1024).toFixed(1)} Mbit/s)`);
     _setTextCached('metricBytes', `${(streaming.bytes / 1048576).toFixed(1)} MB`);
@@ -58,6 +60,7 @@ function _updateStreamingMetrics(streaming) {
     }
     if (curIdx === null && typeof _onServerStreamingSync === 'function') _onServerStreamingSync(streaming);
   } else if (curIdx === null) {
+    if (mBox) mBox.classList.add('is-idle');
     _setTextCached('metricBitrate', '0 KB/s');
     _setTextCached('metricBytes', '0.0 MB');
     _setTextCached('metricDuration', '00:00');
