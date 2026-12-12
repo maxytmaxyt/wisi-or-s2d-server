@@ -1,69 +1,105 @@
-<section id="page-recordings" class="page-section">
+<div class="page-recordings">
   <div id="activeRecBanner" class="active-rec-banner">
-    <div>
-      <strong class="rec-banner-title" id="activeRecTitle">Aufnahme läuft…</strong>
-      <div id="activeRecMeta" class="item-row-sub">0.0 MB • 0s</div>
-    </div>
-    <button type="button" class="danger sm" onclick="stopActiveRecordingFromBanner()">Aufnahme stoppen</button>
+    <div><strong>Aufnahme läuft:</strong> <span id="activeRecName"></span> (<span id="activeRecMb"></span> MB)</div>
+    <button class="btn btn-danger btn-sm" onclick="stopActiveRecordingFromBanner()">Aufnahme stoppen</button>
   </div>
 
-  <div class="grid-2">
-    <div class="channels-card">
-      <h3>Aufnahme planen (Timer)</h3>
-      <p class="card-subtitle">Programmiert automatische Hintergrund-Aufnahmen auf dem Server.</p>
-      <div class="form-group">
-        <label for="timerChannelSelect">Sender auswählen</label>
-        <select id="timerChannelSelect">
-          <option value="">Lade Senderliste…</option>
-        </select>
+  <div class="rec-subnav" role="tablist" aria-label="Aufnahmen-Bereiche">
+    <button class="rec-subtab active" data-rec-nav="media" onclick="setRecTab('media')">Mediathek &amp; Verschieben</button>
+    <button class="rec-subtab" data-rec-nav="timers" onclick="setRecTab('timers')">Timer &amp; Auto-Timer</button>
+    <button class="rec-subtab" data-rec-nav="storage" onclick="setRecTab('storage')">USB-Stick &amp; Speicher</button>
+    <button class="rec-subtab" data-rec-nav="all" onclick="setRecTab('all')">Alle</button>
+  </div>
+
+  <section class="panel rec-panel" data-rec-tab="media">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title">Gespeicherte Aufnahmen</div>
+        <div class="panel-sub">Vollständigkeit, Laufzeit &amp; visuelles Sortieren per Ziehen oder Button</div>
       </div>
-      <div class="form-group">
-        <label for="timerTitleInput">Titel der Sendung</label>
-        <input type="text" id="timerTitleInput" placeholder="z. B. Tagesschau, Spielfilm, Doku">
+      <div class="btn-row">
+        <button id="recTargetChip" class="pill mono" onclick="setRecTab('storage')" title="Speicherort wechseln">Ziel: Intern</button>
+        <span id="diskFreeBadge" class="pill mono">Speicher: --</span>
+        <button id="btnRecListView" class="btn btn-primary btn-xs" onclick="setRecView('list')">Liste</button>
+        <button id="btnRecGalleryView" class="btn btn-xs" onclick="setRecView('gallery')">Galerie</button>
+        <button class="btn btn-sm" onclick="loadRecordings()">Aktualisieren</button>
       </div>
-      <div class="form-row">
-        <div class="form-group" style="flex:2; min-width:190px;">
-          <label for="timerStartInput">Startzeit</label>
-          <input type="datetime-local" id="timerStartInput">
+    </div>
+
+    <div id="recErrorBanner" class="rec-alert is-hidden"></div>
+
+    <div class="rec-toolbar">
+      <input id="recSearchInput" type="search" placeholder="Aufnahme oder Ordner suchen..." oninput="setRecFilter('search', this.value)" style="max-width:260px;">
+      <div id="recLocFilters" class="rec-filter-row">
+        <button class="filter-chip active" data-rec-loc="all" onclick="setRecFilter('loc', 'all')">Alle Orte</button>
+        <button class="filter-chip" data-rec-loc="internal" onclick="setRecFilter('loc', 'internal')">Intern</button>
+        <button class="filter-chip" data-rec-loc="usb" onclick="setRecFilter('loc', 'usb')">USB-Stick</button>
+      </div>
+      <div id="recFolderFilter" class="rec-filter-row"></div>
+    </div>
+
+    <div class="dropzone-box">
+      <div class="dropzone-head">
+        <span class="hint"><strong>Visuell verschieben:</strong> Aufnahme auf ein Ziel ziehen oder bei der Aufnahme „Verschieben“ drücken</span>
+        <div class="btn-row">
+          <input id="newFolderNameInput" type="text" placeholder="Neuer Ordner..." style="width:140px; padding:4px 8px; font-size:12px;">
+          <button class="btn btn-xs" onclick="createRecFolder()">+ Ordner</button>
         </div>
-        <div class="form-group" style="flex:1; min-width:110px;">
-          <label for="timerDurationInput">Dauer (Minuten)</label>
-          <input type="number" id="timerDurationInput" value="60" min="1" max="600">
+      </div>
+      <div id="recDropzones" class="dropzone-strip"></div>
+    </div>
+
+    <div id="recordingsList" class="item-list" style="margin-top:12px;">
+      <div class="empty-msg">Lade Aufnahmen...</div>
+    </div>
+  </section>
+
+  <section class="panel rec-panel" data-rec-tab="timers">
+    <div class="split-2">
+      <div>
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Aufnahme planen (Timer)</div>
+            <div class="panel-sub">Automatische Hintergrund-Aufnahme auf den aktiven Speicher</div>
+          </div>
         </div>
-        <div class="form-group" style="flex:1; min-width:110px;">
-          <label for="timerRepeatSelect">Wiederholung</label>
-          <select id="timerRepeatSelect">
-            <option value="once">Einmalig</option>
-            <option value="daily">Täglich</option>
-            <option value="weekly">Wöchentlich</option>
-          </select>
+        <div class="form-group"><label for="timerChannelSelect">Sender auswählen</label><select id="timerChannelSelect"></select></div>
+        <div class="form-group"><label for="timerTitleInput">Titel der Sendung</label><input id="timerTitleInput" type="text" placeholder="z. B. Tagesschau, Spielfilm, Doku"></div>
+        <div class="form-row">
+          <div class="form-group" style="flex:2;"><label for="timerStartInput">Startzeit</label><input id="timerStartInput" type="datetime-local"></div>
+          <div class="form-group" style="flex:1;"><label for="timerDurationInput">Dauer (Min)</label><input id="timerDurationInput" type="number" value="60" min="1" max="480"></div>
+          <div class="form-group" style="flex:1;"><label for="timerRepeatSelect">Wiederholung</label>
+            <select id="timerRepeatSelect"><option value="once">Einmalig</option><option value="daily">Täglich</option><option value="weekly">Wöchentlich</option></select>
+          </div>
         </div>
+        <button id="btnCreateTimer" class="btn btn-primary" onclick="createTimer()">Aufnahme programmieren</button>
       </div>
       <div>
-        <button type="button" class="primary" onclick="createTimer()">Aufnahme programmieren</button>
-      </div>
-
-      <h4 class="section-subhead">Geplante &amp; aktive Timer</h4>
-      <div id="timersList" class="item-list">
-        <p class="empty-msg">Lade Timer…</p>
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Geplante &amp; aktive Timer</div>
+            <div class="panel-sub">Laufende und bevorstehende Hintergrund-Aufnahmen</div>
+          </div>
+          <button class="btn btn-xs" onclick="loadTimers()">Aktualisieren</button>
+        </div>
+        <div id="timersList" class="item-list"><div class="empty-msg">Lade Timer...</div></div>
       </div>
     </div>
+  </section>
 
-    <div class="channels-card">
-      <div class="card-header-row">
-        <h3>Gespeicherte Aufnahmen</h3>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <span id="diskFreeBadge" class="tag neutral" title="Freier Speicher für Aufnahmen">Speicher: -</span>
-          <button type="button" id="btnRecListView" class="primary sm" onclick="setRecView('list')">Liste</button>
-          <button type="button" id="btnRecGalleryView" class="secondary sm" onclick="setRecView('gallery')">Galerie</button>
-          <button type="button" class="secondary sm" onclick="loadRecordings()">Aktualisieren</button>
+  {{REC_EXTRA_PANELS}}
+  {{REC_STORAGE_PANEL}}
+
+  <div id="recMoveModal" class="rec-modal-backdrop is-hidden" onclick="if(event.target===this) closeMoveModal()">
+    <div class="rec-modal">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">Aufnahme verschieben</div>
+          <div id="recMoveTitle" class="panel-sub mono"></div>
         </div>
+        <button class="btn btn-xs" onclick="closeMoveModal()">Schließen</button>
       </div>
-      <p class="card-subtitle">Entschlüsselte Aufnahmen direkt im Browser abspielen oder als MP4 exportieren.</p>
-      <div id="recordingsList" class="item-list">
-        <p class="empty-msg">Lade Aufnahmen…</p>
-      </div>
+      <div id="recMoveTargets" class="dropzone-strip"></div>
     </div>
   </div>
-  {{REC_EXTRA_PANELS}}
-</section>
+</div>

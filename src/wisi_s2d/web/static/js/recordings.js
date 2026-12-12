@@ -1,114 +1,99 @@
-/**
- * recordings.js – Gespeicherte Aufnahmen, Konvertierung, Entschlüsselung & Download
- */
+window.REC_STATE = {
+  list: [], storage: null, filterLoc: 'all', filterFolder: 'all', search: '', moveIdx: -1,
+};
+
+function setRecTab(tab) {
+  const valid = ['media', 'timers', 'storage', 'all'];
+  const active = valid.includes(tab) ? tab : 'media';
+  try { localStorage.setItem('wisi_rec_tab', active); } catch (e) {}
+  document.querySelectorAll('.rec-subtab[data-rec-nav]').forEach(b => b.classList.toggle('active', b.dataset.recNav === active));
+  document.querySelectorAll('.rec-panel[data-rec-tab]').forEach(p => p.classList.toggle('is-hidden', active !== 'all' && p.dataset.recTab !== active));
+  if ((active === 'storage' || active === 'all') && typeof loadStoragePanel === 'function') loadStoragePanel();
+}
+
+function getRecItem(idx) {
+  const i = Number(idx);
+  return Number.isInteger(i) && i >= 0 ? (window.REC_STATE.list[i] || null) : null;
+}
+
+function getRecQuery(r) {
+  if (!r) return '';
+  const p = new URLSearchParams();
+  if (r.location) p.set('loc', r.location);
+  if (r.folder) p.set('folder', r.folder);
+  const qs = p.toString();
+  return qs ? `?${qs}` : '';
+}
 
 async function loadRecordings() {
-  const div = document.getElementById('recordingsList');
-  if (!div) return;
+  const listEl = document.getElementById('recordingsList');
   try {
     const res = await fetch('/api/recordings');
     const data = await res.json();
-    if (!data.recordings || data.recordings.length === 0) {
-      div.innerHTML = '<p class="empty-msg">Keine Aufnahmen vorhanden.</p>';
-      return;
+    window.REC_STATE.list = data.recordings || [];
+    window.REC_STATE.storage = data.storage || null;
+    const errBanner = document.getElementById('recErrorBanner');
+    if (errBanner) {
+      if (data.recording_error) {
+        errBanner.textContent = 'Aufnahme-Warnung: ' + data.recording_error;
+        errBanner.classList.remove('is-hidden');
+      } else errBanner.classList.add('is-hidden');
     }
-    div.innerHTML = data.recordings.map(r => `
-      <div class="item-row">
-        <div class="rec-meta-wrap">
-          <img class="rec-thumb" loading="lazy" alt="" src="/api/recordings/thumb/${encodeURIComponent(r.filename)}" onerror="this.style.display='none'">
-          <div style="min-width:0;">
-            <div class="item-row-title">
-              <span class="tag ${r.is_mp4 ? 'fta' : 'neutral'}">${r.is_mp4 ? 'MP4' : 'TS'}</span>
-              <span>${escapeHtml(r.filename)}</span>
-            </div>
-            <div class="item-row-sub">${escapeHtml(r.size_mb)} MB · ${escapeHtml(r.created)}${r.has_nfo ? ' · NFO' : ''}</div>
-          </div>
-        </div>
-        <div class="item-row-actions">
-          <button class="primary sm" data-rec-action="play" data-filename="${escapeHtml(r.filename)}">Abspielen</button>
-          ${!r.is_mp4 && ffmpegAvailable ? `<button class="secondary sm" data-rec-action="convert" data-filename="${escapeHtml(r.filename)}">MP4</button>` : ''}
-          ${ffmpegAvailable ? `<button class="secondary sm" data-rec-action="trim" data-filename="${escapeHtml(r.filename)}">Schnitt</button>` : ''}
-          ${!r.is_mp4 ? `<button class="secondary sm" data-rec-action="decrypt" data-filename="${escapeHtml(r.filename)}">Entschl.</button>` : ''}
-          <button class="secondary sm" data-rec-action="export" data-filename="${escapeHtml(r.filename)}">NAS</button>
-          <a href="/api/recordings/${encodeURIComponent(r.filename)}" download style="text-decoration:none;"><button type="button" class="secondary sm">Download</button></a>
-          <button class="danger sm" data-rec-action="delete" data-filename="${escapeHtml(r.filename)}">Löschen</button>
-        </div>
-      </div>`).join('');
-  } catch (err) {
-    div.innerHTML = `<p class="empty-msg">Fehler beim Laden: ${escapeHtml(err)}</p>`;
-  }
-}
-
-async function convertRecordingToMp4(filename, btnEl) {
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Konvertiere…'; }
-  showToast('Konvertiere ' + filename + ' nach MP4…');
-  try {
-    const res = await fetch('/api/recordings/convert', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename }),
-    });
-    const data = await res.json();
-    showToast(data.message, data.success ? 'success' : 'error');
-    loadRecordings();
+    if (typeof updateDiskStatusUi === 'function') updateDiskStatusUi();
+    if (typeof renderStorageDropzones === 'function') renderStorageDropzones();
+    if (typeof renderFolderFilters === 'function') renderFolderFilters();
+    renderRecordingsList();
   } catch (e) {
-    showToast('Fehler bei Konvertierung: ' + e, 'error');
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'In MP4 wandeln'; }
-  }
-}
-
-async function decryptRecording(filename, btnEl) {
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Entschlüssele…'; }
-  showToast('Entschlüssele ' + filename + '…');
-  try {
-    const res = await fetch('/api/recordings/decrypt', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename }),
-    });
-    const data = await res.json();
-    showToast(data.message, data.success ? 'success' : 'error');
-    loadRecordings();
-  } catch (e) {
-    showToast('Fehler bei Entschlüsselung: ' + e, 'error');
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Entschlüsseln'; }
-  }
-}
-
-async function deleteRecording(filename) {
-  if (!confirm('Aufnahme wirklich löschen: ' + filename + '?')) return;
-  try {
-    const res = await fetch('/api/recordings/' + encodeURIComponent(filename), { method: 'DELETE' });
-    const data = await res.json();
-    showToast(data.message, data.success ? 'success' : 'error');
-    loadRecordings();
-  } catch (err) {
-    showToast('Fehler beim Löschen: ' + err, 'error');
+    if (listEl) listEl.innerHTML = `<div class="empty-msg">Fehler beim Laden: ${escHtml(e)}</div>`;
   }
 }
 
 async function stopActiveRecordingFromBanner() {
-  const r = await fetch('/api/record/stop', { method: 'POST' });
-  const d = await r.json();
-  showToast(d.message, d.success ? 'success' : 'error');
-  loadRecordings();
-  pollStatus();
+  await fetch('/api/record/stop', { method: 'POST' });
+  showToast('Aufnahme beendet');
+  setTimeout(loadRecordings, 450);
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  const recList = document.getElementById('recordingsList');
-  if (recList) {
-    recList.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-rec-action]');
-      if (!btn) return;
-      const action = btn.getAttribute('data-rec-action');
-      const filename = btn.getAttribute('data-filename');
-      if (!filename) return;
-      if (action === 'play') window.location.href = '/?play_rec=' + encodeURIComponent(filename);
-      else if (action === 'convert') convertRecordingToMp4(filename, btn);
-      else if (action === 'trim' && typeof trimRecordingPrompt === 'function') trimRecordingPrompt(filename);
-      else if (action === 'decrypt') decryptRecording(filename, btn);
-      else if (action === 'export' && typeof exportRecordingToNas === 'function') exportRecordingToNas(filename, btn);
-      else if (action === 'delete') deleteRecording(filename);
-    });
-  }
+async function _postRecAction(url, idx, startMsg, fallbackMsg) {
+  const r = getRecItem(idx);
+  if (!r) return;
+  if (startMsg) showToast(`${startMsg} ${r.filename}...`);
+  const res = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: r.filename, rel_path: r.rel_path, location: r.location, folder: r.folder }),
+  });
+  const data = await res.json();
+  showToast(data.message || (data.success ? fallbackMsg : 'Fehler'));
   loadRecordings();
+}
+
+async function deleteRecording(idx) {
+  const r = getRecItem(idx);
+  if (!r || !confirm(`Aufnahme "${r.filename}" wirklich löschen?`)) return;
+  const res = await fetch(`/api/recordings/${encodeURIComponent(r.filename)}${getRecQuery(r)}`, { method: 'DELETE' });
+  const data = await res.json();
+  showToast(data.message || 'Gelöscht');
+  loadRecordings();
+}
+
+document.addEventListener('click', ev => {
+  const btn = ev.target.closest('#recordingsList button[data-act]');
+  if (!btn) return;
+  const { recIdx: idx, act } = btn.dataset;
+  if (act === 'move' && typeof openMoveModal === 'function') openMoveModal(idx);
+  else if (act === 'mp4') _postRecAction('/api/recordings/convert', idx, 'Wandle nach MP4 um:', 'Fertig');
+  else if (act === 'decrypt') _postRecAction('/api/recordings/decrypt', idx, 'Entschlüssele:', 'Fertig');
+  else if (act === 'trim') trimRecordingPrompt(idx);
+  else if (act === 'nas') exportRecordingToNas(idx);
+  else if (act === 'del') deleteRecording(idx);
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  let savedTab = 'media';
+  try { savedTab = localStorage.getItem('wisi_rec_tab') || 'media'; } catch (e) {}
+  setRecTab(savedTab);
+  loadRecordings();
+  loadTimers();
+  if (typeof loadAutoTimers === 'function') loadAutoTimers();
+  if (typeof loadServerSettings === 'function') loadServerSettings();
 });

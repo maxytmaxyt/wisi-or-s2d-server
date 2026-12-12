@@ -273,11 +273,11 @@ class DongleManager:
     def stop_recording(self) -> tuple[bool, str]:
         return self.scheduler.stop_recording()
 
-    def list_recordings(self) -> list[dict[str, Any]]:
-        return self.scheduler.list_recordings()
+    def list_recordings(self, probe: bool = True) -> list[dict[str, Any]]:
+        return self.scheduler.list_recordings(probe=probe)
 
-    def delete_recording(self, filename: str) -> tuple[bool, str]:
-        return self.scheduler.delete_recording(filename)
+    def delete_recording(self, filename: str, location: str = "", folder: str = "") -> tuple[bool, str]:
+        return self.scheduler.delete_recording(filename, location=location, folder=folder)
 
     def add_timer(
         self,

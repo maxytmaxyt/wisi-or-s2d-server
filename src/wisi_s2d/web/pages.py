@@ -33,8 +33,8 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     },
     "recordings": {
         "title": "WISI OR S2D – Aufnahmen & Timer",
-        "css": (*_BASE_CSS, "forms.css", "recordings.css"),
-        "js": (*_BASE_JS, "recordings.js", "recordings_media.js", "timers.js", "auto_timers.js"),
+        "css": (*_BASE_CSS, "forms.css", "recordings.css", "rec_storage.css"),
+        "js": (*_BASE_JS, "recordings.js", "recordings_media.js", "rec_storage.js", "rec_usb.js", "timers.js", "auto_timers.js"),
     },
     "system": {
         "title": "WISI OR S2D – Einstellungen & System",
@@ -66,6 +66,7 @@ def render_page(page_key: str) -> str:
         content = content.replace("{{TV_CHANNELS}}", _read_tpl("partials/tv_channels.html"))
     elif page_key == "recordings":
         content = content.replace("{{REC_EXTRA_PANELS}}", _read_tpl("partials/rec_auto_timers.html"))
+        content = content.replace("{{REC_STORAGE_PANEL}}", _read_tpl("partials/rec_storage.html"))
     elif page_key == "system":
         content = content.replace("{{SYS_CONTROLS}}", _read_tpl("partials/sys_controls.html"))
         content = content.replace("{{SYS_PRIORITY_NOTIFY}}", _read_tpl("partials/sys_priority_notify.html"))

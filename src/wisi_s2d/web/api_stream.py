@@ -26,7 +26,8 @@ from .transcoder import find_ffmpeg, find_vaapi_device, smart_stream_generator
 
 async def api_status(request: Request) -> JSONResponse:
     """Liefert aktuellen Verbindungs-, Signal-, Speicher- und Streaming-Status."""
-    disk_path = RECORDINGS_DIR if RECORDINGS_DIR.exists() else Path(".")
+    active_rec_dir = manager.scheduler.get_active_recordings_dir()
+    disk_path = active_rec_dir if active_rec_dir.exists() else (RECORDINGS_DIR if RECORDINGS_DIR.exists() else Path("."))
     try:
         usage = shutil.disk_usage(disk_path)
         disk_free_mb = round(usage.free / 1_048_576, 1)

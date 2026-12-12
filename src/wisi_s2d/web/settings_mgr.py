@@ -70,6 +70,7 @@ class ServerSettings:
     ui_password_hash: str = ""
     api_token: str = ""
     nas_export_dir: str = ""
+    recording_dir: str = ""
     nas_auto_export: bool = False
     tuner_priority: list[str] = field(default_factory=lambda: list(DEFAULT_TUNER_PRIORITY))
     notify_webhook_url: str = ""
@@ -100,6 +101,7 @@ class ServerSettings:
             "auth_enabled": auth_active,
             "api_token": self.api_token if auth_active else "",
             "nas_export_dir": self.nas_export_dir,
+            "recording_dir": self.recording_dir,
             "nas_auto_export": self.nas_auto_export,
             "tuner_priority": list(self.tuner_priority),
             "notify_webhook_url": self.notify_webhook_url,
@@ -156,6 +158,7 @@ class SettingsManager:
                         ui_password_hash=str(raw.get("ui_password_hash", "")),
                         api_token=str(raw.get("api_token", "")),
                         nas_export_dir=str(raw.get("nas_export_dir", "")),
+                        recording_dir=str(raw.get("recording_dir", "")),
                         nas_auto_export=bool(raw.get("nas_auto_export", False)),
                         tuner_priority=normalize_tuner_priority(raw.get("tuner_priority")),
                         notify_webhook_url=str(raw.get("notify_webhook_url", "")),
@@ -202,6 +205,8 @@ class SettingsManager:
                 self.settings.satip_enabled = bool(patch["satip_enabled"])
             if "nas_export_dir" in patch:
                 self.settings.nas_export_dir = str(patch["nas_export_dir"] or "").strip()
+            if "recording_dir" in patch:
+                self.settings.recording_dir = str(patch["recording_dir"] or "").strip()
             if "nas_auto_export" in patch:
                 self.settings.nas_auto_export = bool(patch["nas_auto_export"])
             if "tuner_priority" in patch:

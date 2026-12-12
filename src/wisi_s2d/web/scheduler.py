@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("wisi.ui.scheduler")
 
+import errno
+
 RECORDINGS_DIR = Path("recordings")
 TIMERS_FILE = RECORDINGS_DIR / "timers.json"
 
@@ -65,7 +67,8 @@ class RecordingScheduler:
         self.recording_file: Any = None
         self.recording_start_time: float = 0.0
         self.recording_bytes: int = 0
-
+        self.recording_error: str = ""
+        self._write_error_logged: bool = False
         self.timers: list[TimerEntry] = []
         self.timers_lock = threading.RLock()
         self.active_timer_id: str | None = None
@@ -74,6 +77,22 @@ class RecordingScheduler:
 
         self._load_timers()
         self._start_scheduler()
+
+    def get_active_recordings_dir(self) -> Path:
+        from .storage import get_active_recordings_dir
+
+        return get_active_recordings_dir(RECORDINGS_DIR, getattr(self.manager, "settings_mgr", None))
+
+    def resolve_recording_path(self, filename: str, location: str = "", folder: str = "") -> Path | None:
+        from .storage import resolve_recording_target
+
+        return resolve_recording_target(
+            RECORDINGS_DIR,
+            getattr(self.manager, "settings_mgr", None),
+            filename,
+            location=location,
+            folder=folder,
+        )
 
     def _load_timers(self) -> None:
         RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -201,8 +220,12 @@ class RecordingScheduler:
                 try:
                     self.recording_file.write(chunk)
                     self.recording_bytes += len(chunk)
-                except Exception as rec_err:
-                    log.error("Aufnahmefehler: %s", rec_err)
+                except OSError as rec_err:
+                    err_txt = "Datenträger voll (ENOSPC)" if rec_err.errno == errno.ENOSPC else str(rec_err)
+                    self.recording_error = err_txt
+                    if not self._write_error_logged:
+                        self._write_error_logged = True
+                        log.error("Aufnahmefehler: %s", err_txt)
 
     def start_recording(self, prog_idx: int | None = None, filename: str | None = None) -> tuple[bool, str]:
         with self._rec_lock:
@@ -224,7 +247,8 @@ class RecordingScheduler:
             if not self.manager.active_service:
                 return False, "Kein aktiver Kanal zum Aufnehmen"
 
-            RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+            target_dir = self.get_active_recordings_dir()
+            target_dir.mkdir(parents=True, exist_ok=True)
             if not filename:
                 safe_name = "".join(c if c.isalnum() or c in " -_" else "_" for c in self.manager.active_service.name)
                 timestamp = time.strftime("%Y%m%d_%H%M%S")
@@ -234,13 +258,15 @@ class RecordingScheduler:
                 if not safe_filename:
                     return False, "Ungültiger Dateiname"
 
-            rec_path = RECORDINGS_DIR / safe_filename
+            rec_path = target_dir / safe_filename
             try:
                 self.recording_file = open(rec_path, "wb")  # noqa: SIM115
                 self.recording_path = rec_path
                 self.recording_active = True
                 self.recording_start_time = time.time()
                 self.recording_bytes = 0
+                self.recording_error = ""
+                self._write_error_logged = False
                 if getattr(self.manager, "power", None):
                     self.manager.power.acquire_sleep_inhibitor()
                 log.info("Aufnahme gestartet: %s", rec_path)
@@ -318,6 +344,10 @@ class RecordingScheduler:
             if self.recording_file:
                 try:
                     self.recording_file.flush()
+                    os.fsync(self.recording_file.fileno())
+                except Exception:
+                    pass
+                try:
                     self.recording_file.close()
                 except Exception:
                     pass
@@ -325,11 +355,16 @@ class RecordingScheduler:
 
             dur = time.time() - self.recording_start_time
             mb = self.recording_bytes / 1_048_576
+            err_note = self.recording_error
             if getattr(self.manager, "power", None):
                 self.manager.power.release_sleep_inhibitor()
                 self.manager.power.sync_rtc_alarm()
             msg = f"Aufnahme beendet: {path.name if path else ''} ({mb:.1f} MB in {dur:.0f} s)"
-            log.info(msg)
+            if err_note:
+                msg += f" [Warnung: {err_note}]"
+                log.warning(msg)
+            else:
+                log.info(msg)
             if getattr(self.manager, "notifier", None):
                 self.manager.notifier.notify("recording_finished", "Aufnahme abgeschlossen", msg)
             if run_postprocess and path is not None:
@@ -342,38 +377,78 @@ class RecordingScheduler:
                 )
             return True, msg
 
-    def list_recordings(self) -> list[dict[str, Any]]:
+    def _expected_minutes_for(self, filename: str) -> int:
+        stem = Path(filename).stem.lower()
+        for t in reversed(self.timers):
+            if t.filename and t.filename == filename:
+                return int(t.duration_minutes or 0)
+            clean_title = "".join(c if c.isalnum() or c in " -_" else "_" for c in (t.title or "")).strip().lower()
+            if clean_title and len(clean_title) >= 3 and clean_title in stem:
+                return int(t.duration_minutes or 0)
+        return 0
+
+    def list_recordings(self, probe: bool = True) -> list[dict[str, Any]]:
+        from .storage import get_storage_roots, list_folders_in_root, probe_recording_metadata
+
         RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        roots = get_storage_roots(RECORDINGS_DIR, getattr(self.manager, "settings_mgr", None))
+        active_rec = self.recording_path.resolve() if (self.recording_active and self.recording_path) else None
         files: list[dict[str, Any]] = []
-        all_recs = list(RECORDINGS_DIR.glob("*.ts")) + list(RECORDINGS_DIR.glob("*.mp4"))
-        for p in all_recs:
-            if p.name.startswith("_timeshift"):
+
+        for loc_key, root_dir in roots.items():
+            if not root_dir.is_dir():
                 continue
-            stat = p.stat()
-            files.append({
-                "filename": p.name,
-                "is_mp4": p.suffix.lower() == ".mp4",
-                "size_mb": round(stat.st_size / 1_048_576, 2),
-                "created": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
-                "path": str(p.resolve()),
-                "has_nfo": p.with_suffix(".nfo").is_file(),
-                "has_thumb": p.with_suffix(".jpg").is_file(),
-            })
+            scan_dirs: list[tuple[str, Path]] = [("", root_dir)]
+            for sub in list_folders_in_root(root_dir):
+                scan_dirs.append((sub, root_dir / sub))
+
+            for folder, folder_path in scan_dirs:
+                all_recs = list(folder_path.glob("*.ts")) + list(folder_path.glob("*.mp4"))
+                for p in all_recs:
+                    if p.name.startswith("_timeshift") or p.name.startswith(".moving_"):
+                        continue
+                    try:
+                        stat = p.stat()
+                    except OSError:
+                        continue
+                    rel_path = f"{folder}/{p.name}" if folder else p.name
+                    expected_min = self._expected_minutes_for(p.name)
+                    meta = probe_recording_metadata(p, expected_minutes=expected_min, run_ffmpeg=probe)
+                    is_active = bool(active_rec is not None and p.resolve() == active_rec)
+                    files.append({
+                        "filename": p.name,
+                        "rel_path": rel_path,
+                        "folder": folder,
+                        "location": loc_key,
+                        "location_label": "USB-Stick" if loc_key == "usb" else "Intern",
+                        "is_mp4": p.suffix.lower() == ".mp4",
+                        "size_mb": round(stat.st_size / 1_048_576, 2),
+                        "created": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
+                        "path": str(p.resolve()),
+                        "has_nfo": p.with_suffix(".nfo").is_file(),
+                        "has_thumb": p.with_suffix(".jpg").is_file(),
+                        "recording_active": is_active,
+                        **meta,
+                    })
+
         files.sort(key=lambda x: str(x["created"]), reverse=True)
         return files
 
-    def delete_recording(self, filename: str) -> tuple[bool, str]:
-        safe_name = os.path.basename(filename)
-        path = RECORDINGS_DIR / safe_name
-        if not path.is_file():
+    def delete_recording(self, filename: str, location: str = "", folder: str = "") -> tuple[bool, str]:
+        path = self.resolve_recording_path(filename, location=location, folder=folder)
+        if path is None or not path.is_file():
+            safe_name = os.path.basename(filename)
             return False, f"Datei nicht gefunden: {safe_name}"
         with self._rec_lock:
             if self.recording_active and self.recording_path and self.recording_path.resolve() == path.resolve():
                 return False, "Aktive Aufnahme kann nicht gelöscht werden"
         try:
             path.unlink()
-            log.info("Aufnahme gelöscht: %s", safe_name)
-            return True, f"Aufnahme gelöscht: {safe_name}"
+            for sidecar_ext in (".nfo", ".jpg"):
+                sidecar = path.with_suffix(sidecar_ext)
+                sidecar.unlink(missing_ok=True)
+            log.info("Aufnahme gelöscht: %s", path.name)
+            return True, f"Aufnahme gelöscht: {path.name}"
         except OSError as e:
             return False, f"Fehler beim Löschen: {e}"
 

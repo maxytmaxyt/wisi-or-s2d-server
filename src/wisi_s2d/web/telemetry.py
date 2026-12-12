@@ -10,8 +10,6 @@ from pathlib import Path
 import shutil
 from typing import TYPE_CHECKING
 
-from .scheduler import RECORDINGS_DIR
-
 if TYPE_CHECKING:
     from .streamer import DongleManager
 
@@ -29,8 +27,9 @@ def _read_linux_temp_celsius() -> float | None:
 
 def render_prometheus_metrics(manager: DongleManager) -> str:
     """Erstellt den Text-Payload für GET /metrics (text/plain; version=0.0.4)."""
-    RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
-    disk = shutil.disk_usage(RECORDINGS_DIR)
+    active_dir = manager.scheduler.get_active_recordings_dir()
+    active_dir.mkdir(parents=True, exist_ok=True)
+    disk = shutil.disk_usage(active_dir)
     stats = manager.stream_stats
     proxy = manager.get_dongle_proxy_status()
     satip_fn = getattr(manager, "get_satip_status", None)

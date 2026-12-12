@@ -307,8 +307,12 @@ class StreamEngine:
         svc_name = self.active_service.name if self.active_service else "Timeshift"
         safe_name = "".join(c if c.isalnum() or c in " -_" else "_" for c in svc_name)
         timestamp = time.strftime("%Y%m%d_%H%M%S")
-        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
-        target_ts = RECORDINGS_DIR / f"{safe_name}_Timeshift_{timestamp}.ts"
+        active_dir = RECORDINGS_DIR
+        sched = getattr(self.manager, "scheduler", None)
+        if sched is not None and hasattr(sched, "get_active_recordings_dir"):
+            active_dir = sched.get_active_recordings_dir()
+        active_dir.mkdir(parents=True, exist_ok=True)
+        target_ts = active_dir / f"{safe_name}_Timeshift_{timestamp}.ts"
 
         try:
             shutil.copyfile(self.timeshift_path, target_ts)

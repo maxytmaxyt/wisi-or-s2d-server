@@ -1,46 +1,42 @@
-<div class="grid-2" style="margin-top:18px;">
-  <div class="channels-card">
-    <div class="card-header-row">
-      <h3>Auto-Timer (Serien &amp; Stichwörter)</h3>
-      <button type="button" class="secondary sm" onclick="scanAutoTimersNow()">EPG jetzt prüfen</button>
+<section class="panel rec-panel" data-rec-tab="timers">
+  <div class="panel-header">
+    <div>
+      <div class="panel-title">Auto-Timer (Serien &amp; Stichwörter)</div>
+      <div class="panel-sub">Programmiert passende EPG-Sendungen automatisch alle 15 Minuten.</div>
     </div>
-    <p class="card-subtitle">Programmiert passende Sendungen aus dem EPG automatisch.</p>
-    <div class="form-row">
-      <div class="form-group" style="flex:2;">
-        <label for="autoTimerQuery">Suchbegriff / Regex</label>
-        <input type="text" id="autoTimerQuery" placeholder="z. B. Tagesschau, Tatort, F1">
-      </div>
-      <div class="form-group" style="flex:1;">
-        <label for="autoTimerChannel">Sender</label>
-        <select id="autoTimerChannel"><option value="all">Alle Sender</option></select>
-      </div>
-    </div>
-    <div class="form-row">
-      <div class="form-group" style="flex:1;"><label for="autoPadBefore">Vorlauf (Min)</label><input type="number" id="autoPadBefore" value="3" min="0" max="30"></div>
-      <div class="form-group" style="flex:1;"><label for="autoPadAfter">Nachlauf (Min)</label><input type="number" id="autoPadAfter" value="5" min="0" max="60"></div>
-      <div class="form-end"><button type="button" class="primary sm" onclick="createAutoTimerRule()">Regel hinzufügen</button></div>
-    </div>
-    <div id="autoTimersList" class="item-list"><p class="empty-msg">Lade Auto-Timer…</p></div>
+    <button class="btn btn-sm" onclick="scanAutoTimersNow()">EPG jetzt prüfen</button>
   </div>
+  <div class="form-row">
+    <div class="form-group" style="flex:1;"><label for="autoTimerChannel">Sender (optional)</label><select id="autoTimerChannel"><option value="">Alle Sender</option></select></div>
+    <div class="form-group" style="flex:2;"><label for="autoTimerKeyword">Suchbegriff im EPG-Titel</label><input id="autoTimerKeyword" type="text" placeholder="z. B. Tatort, Tagesschau, Formel 1"></div>
+    <div class="form-group" style="align-self:flex-end;"><button class="btn btn-primary" onclick="createAutoTimerRule()">Regel anlegen</button></div>
+  </div>
+  <div id="autoTimerList" class="item-list" style="margin-top:8px;">
+    <div class="empty-msg">Noch keine Auto-Timer-Regeln angelegt.</div>
+  </div>
+</section>
 
-  <div class="channels-card">
-    <h3>Aufnahme-Automatik &amp; Schutz</h3>
-    <p class="card-subtitle">Nachbearbeitung (Kodi .nfo, Thumbnail, MP4) und optionale Speicher-Quota.</p>
-    <label class="check-row"><input type="checkbox" id="cfgWriteNfo"> Kodi/Jellyfin .nfo-Metadaten schreiben</label>
-    <label class="check-row"><input type="checkbox" id="cfgWriteThumb"> Vorschau-Bild (.jpg via FFmpeg) erzeugen</label>
-    <label class="check-row"><input type="checkbox" id="cfgAutoMp4"> Nach Aufnahme automatisch nach MP4 remuxen</label>
-    <label class="check-row"><input type="checkbox" id="cfgQuotaCleanup"> Älteste Aufnahmen bei knappem Speicher löschen</label>
-    <div class="form-row" style="margin-top:8px;">
-      <div class="form-group" style="flex:1;"><label for="cfgMinFreeGb">Min. frei (GB)</label><input type="number" id="cfgMinFreeGb" step="0.5" min="0.5" value="1.0"></div>
-      <div class="form-group" style="flex:2;"><label for="cfgUiPassword">UI-Passwort setzen (optional)</label><input type="password" id="cfgUiPassword" placeholder="Leer lassen = unverändert"></div>
+<section class="panel rec-panel" data-rec-tab="storage">
+  <div class="panel-header">
+    <div>
+      <div class="panel-title">Aufnahme-Automatik &amp; Speicher-Schutz</div>
+      <div class="panel-sub">Nachbearbeitung, Platz-Quota, NAS-Export und optionaler UI-Schutz.</div>
     </div>
-    <div class="form-row" style="margin-top:6px;">
-      <div class="form-group" style="flex:2;"><label for="cfgNasDir">NAS-/SMB-/NFS-Exportpfad</label><input type="text" id="cfgNasDir" placeholder="z. B. /mnt/nas/tv"></div>
-      <div class="form-end"><label class="check-row"><input type="checkbox" id="cfgNasAuto"> Auto-Export</label></div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-      <button type="button" class="primary sm" onclick="saveServerSettings()">Einstellungen speichern</button>
-      <button type="button" class="secondary sm" onclick="disableUiAuth()">Passwortschutz aus</button>
-    </div>
+    <button class="btn btn-primary btn-sm" onclick="saveServerSettings()">Speichern</button>
   </div>
-</div>
+  <div class="form-row" style="flex-wrap:wrap;">
+    <label class="toggle-chip"><input type="checkbox" id="cfgWriteNfo"><span>.nfo Metadaten schreiben</span></label>
+    <label class="toggle-chip"><input type="checkbox" id="cfgWriteThumb"><span>Vorschaubild (.jpg) erstellen</span></label>
+    <label class="toggle-chip"><input type="checkbox" id="cfgAutoMp4"><span>Auto-MP4 nach Aufnahme</span></label>
+    <label class="toggle-chip"><input type="checkbox" id="cfgQuotaCleanup"><span>Älteste löschen bei Platzmangel</span></label>
+  </div>
+  <div class="form-row" style="margin-top:10px;">
+    <div class="form-group" style="flex:1;"><label for="cfgMinFreeGb">Min. frei (GB)</label><input type="number" id="cfgMinFreeGb" step="0.5" min="0.2" max="500" value="1.0"></div>
+    <div class="form-group" style="flex:2;"><label for="cfgUiPassword">UI-Passwort setzen / ändern</label><input type="password" id="cfgUiPassword" placeholder="Leer lassen = unverändert"></div>
+    <div class="form-group" style="align-self:flex-end;"><button class="btn btn-xs" onclick="disableUiAuth()">Schutz aus</button></div>
+  </div>
+  <div class="form-row">
+    <div class="form-group" style="flex:2;"><label for="cfgNasDir">NAS-/SMB-/NFS-Export-Ordner</label><input type="text" id="cfgNasDir" placeholder="/mnt/nas/tv"></div>
+    <label class="toggle-chip" style="align-self:flex-end;"><input type="checkbox" id="cfgNasAuto"><span>Nach Aufnahme automatisch ins NAS</span></label>
+  </div>
+</section>

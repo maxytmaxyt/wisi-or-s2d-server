@@ -494,8 +494,13 @@ async def api_hls_live_segment(request: Request) -> Response:
 
 
 async def api_hls_recording_playlist(request: Request) -> Response:
-    safe_name = os.path.basename(str(request.path_params.get("filename", "")))
-    rec_path = RECORDINGS_DIR / safe_name
+    from pathlib import Path as _Path
+
+    raw_name = str(request.path_params.get("filename", ""))
+    loc = str(request.query_params.get("loc") or "").strip()
+    folder = str(request.query_params.get("folder") or "").strip()
+    resolved = manager.scheduler.resolve_recording_path(raw_name, location=loc, folder=folder)
+    rec_path = _Path(resolved) if resolved is not None else (RECORDINGS_DIR / os.path.basename(raw_name))
     if not rec_path.is_file():
         return Response("Datei nicht gefunden", status_code=404)
     stream_tok = request.query_params.get("st", "").strip()
@@ -514,9 +519,14 @@ async def api_hls_recording_playlist(request: Request) -> Response:
 
 
 async def api_hls_recording_segment(request: Request) -> Response:
-    safe_name = os.path.basename(str(request.path_params.get("filename", "")))
+    from pathlib import Path as _Path
+
+    raw_name = str(request.path_params.get("filename", ""))
+    loc = str(request.query_params.get("loc") or "").strip()
+    folder = str(request.query_params.get("folder") or "").strip()
     seg = str(request.path_params.get("segment", ""))
-    rec_path = RECORDINGS_DIR / safe_name
+    resolved = manager.scheduler.resolve_recording_path(raw_name, location=loc, folder=folder)
+    rec_path = _Path(resolved) if resolved is not None else (RECORDINGS_DIR / os.path.basename(raw_name))
     seg_path = await asyncio.to_thread(manager.hls_mgr.get_recording_hls_segment, rec_path, seg)
     if seg_path is None:
         return Response("Segment nicht gefunden", status_code=404)

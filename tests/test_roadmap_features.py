@@ -1253,6 +1253,187 @@ class RoadmapFeatureTests(unittest.TestCase):
                 self.assertEqual(mock_run.call_args_list[0][0][0][0], "scp")
                 self.assertEqual(mock_run.call_args_list[1][0][0][:2], ["ssh", "-t"])
 
+    def test_usb_storage_lsblk_safety_and_prepare(self) -> None:
+        import shutil
+        from typing import Any
+        from wisi_s2d.web.storage import (
+            parse_lsblk_output,
+            prepare_usb_recording_drive,
+            update_fstab_content,
+        )
+
+        lsblk_sample = json.dumps({
+            "blockdevices": [
+                {
+                    "name": "mmcblk0",
+                    "path": "/dev/mmcblk0",
+                    "type": "disk",
+                    "size": 7_800_000_000,
+                    "tran": "mmc",
+                    "rm": False,
+                    "hotplug": False,
+                    "children": [
+                        {"name": "mmcblk0p1", "path": "/dev/mmcblk0p1", "type": "part", "size": 500_000_000, "fstype": "vfat", "mountpoint": "/boot/efi"},
+                        {"name": "mmcblk0p2", "path": "/dev/mmcblk0p2", "type": "part", "size": 7_000_000_000, "fstype": "ext4", "mountpoint": "/"},
+                    ],
+                },
+                {
+                    "name": "sda",
+                    "path": "/dev/sda",
+                    "type": "disk",
+                    "size": 64_000_000_000,
+                    "tran": "usb",
+                    "rm": True,
+                    "hotplug": True,
+                    "vendor": "SanDisk",
+                    "model": "Ultra Fit",
+                    "children": [
+                        {"name": "sda1", "path": "/dev/sda1", "type": "part", "size": 63_900_000_000, "fstype": "vfat", "label": "STICK", "uuid": "ABCD-1234", "mountpoint": ""},
+                    ],
+                },
+            ]
+        })
+
+        devs = parse_lsblk_output(lsblk_sample, disk_usage_fn=lambda _p: shutil.disk_usage("."))
+        self.assertEqual(len(devs), 1)
+        self.assertEqual(devs[0]["path"], "/dev/sda")
+        self.assertEqual(devs[0]["partitions"][0]["path"], "/dev/sda1")
+        self.assertTrue(devs[0]["partitions"][0]["fat32_warning"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            mnt_p = tmp_p / "mnt_usb"
+            fstab_p = tmp_p / "fstab"
+            fstab_p.write_text("# existing\nUUID=1111 / ext4 defaults 0 1\n", encoding="utf-8")
+
+            calls: list[list[str]] = []
+
+            def fake_runner(cmd: list[str], **_kwargs: Any) -> Any:
+                calls.append(list(cmd))
+                name = os.path.basename(cmd[0])
+                if "lsblk" in name:
+                    return type("R", (), {"returncode": 0, "stdout": lsblk_sample, "stderr": ""})()
+                if "blkid" in name:
+                    return type("R", (), {"returncode": 0, "stdout": "9999-8888\n", "stderr": ""})()
+                return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+            orig_rec_dir = manager.settings_mgr.settings.recording_dir
+            try:
+                # 1. Systemdisk darf niemals akzeptiert werden
+                ok_sys, msg_sys, _ = prepare_usb_recording_drive("/dev/mmcblk0p2", manager.settings_mgr, runner=fake_runner, mount_point=mnt_p, fstab_path=fstab_p)
+                self.assertFalse(ok_sys)
+                self.assertIn("geschützt", msg_sys)
+
+                # 2. Formatierung ohne Bestätigung blockiert
+                ok_nocfm, _, _ = prepare_usb_recording_drive("/dev/sda1", manager.settings_mgr, format_ext4=True, confirm_format=False, runner=fake_runner, mount_point=mnt_p, fstab_path=fstab_p)
+                self.assertFalse(ok_nocfm)
+
+                # 3. Sicheres ext4 Formatieren + Einrichten + fstab
+                ok_fmt, _, det = prepare_usb_recording_drive("/dev/sda1", manager.settings_mgr, format_ext4=True, confirm_format=True, label="WISI_REC", runner=fake_runner, mount_point=mnt_p, fstab_path=fstab_p)
+                self.assertTrue(ok_fmt)
+                self.assertEqual(det["fstype"], "ext4")
+                self.assertEqual(det["uuid"], "9999-8888")
+                self.assertTrue(any("mkfs.ext4" in c[0] for c in calls))
+                self.assertEqual(manager.settings_mgr.settings.recording_dir, str(mnt_p / "recordings"))
+                fstab_txt = fstab_p.read_text(encoding="utf-8")
+                self.assertIn("UUID=9999-8888", fstab_txt)
+                self.assertIn("nofail", fstab_txt)
+                # Zweites Update darf keine doppelten Einträge erzeugen
+                updated = update_fstab_content(fstab_txt, "7777", "/dev/sda1", "ext4", mnt_p)
+                self.assertEqual(updated.count("# wisi-s2d-usb"), 1)
+            finally:
+                manager.settings_mgr.update({"recording_dir": orig_rec_dir})
+
+    def test_recording_probe_subfolders_and_visual_move_api(self) -> None:
+        from wisi_s2d.web import api_record, scheduler
+        from wisi_s2d.web.pages import render_page
+        from wisi_s2d.web.storage import probe_recording_metadata
+
+        rec_page = render_page("recordings")
+        self.assertIn("rec-subnav", rec_page)
+        self.assertIn("recDropzones", rec_page)
+        self.assertIn("usbDevicesList", rec_page)
+        self.assertIn("recMoveModal", rec_page)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            internal_dir = tmp_p / "internal_recs"
+            usb_dir = tmp_p / "usb_recs"
+            internal_dir.mkdir(parents=True, exist_ok=True)
+            usb_dir.mkdir(parents=True, exist_ok=True)
+
+            # Gültiger 188-Byte MPEG-TS Sync Stream + Sidecars
+            pkt = b"\x47\x00\x00\x10" + b"\xab" * 184
+            good_ts = internal_dir / "Film_Abend.ts"
+            good_ts.write_bytes(pkt * 40)
+            good_ts.with_suffix(".nfo").write_text("<movie><title>Film</title></movie>", encoding="utf-8")
+            good_ts.with_suffix(".jpg").write_bytes(b"JPG")
+
+            tiny_ts = internal_dir / "Defekt.ts"
+            tiny_ts.write_bytes(b"short")
+
+            meta_ok = probe_recording_metadata(good_ts, run_ffmpeg=False)
+            self.assertTrue(meta_ok["ts_head_ok"])
+            self.assertTrue(meta_ok["ts_tail_ok"])
+            meta_bad = probe_recording_metadata(tiny_ts, run_ffmpeg=False)
+            self.assertEqual(meta_bad["completeness"], "incomplete")
+
+            orig_rec_dir = manager.settings_mgr.settings.recording_dir
+            try:
+                manager.settings_mgr.update({"recording_dir": str(usb_dir)})
+                with (
+                    patch.object(scheduler, "RECORDINGS_DIR", internal_dir),
+                    patch.object(api_record, "RECORDINGS_DIR", internal_dir),
+                ):
+                    st_f, _, raw_f = _http_call(
+                        "POST",
+                        "/api/recordings/folder",
+                        body=json.dumps({"folder": "Filme", "location": "usb"}).encode(),
+                        headers=[(b"content-type", b"application/json")],
+                    )
+                    self.assertEqual(st_f, 200)
+                    self.assertTrue((usb_dir / "Filme").is_dir())
+
+                    st_m, _, raw_m = _http_call(
+                        "POST",
+                        "/api/recordings/move",
+                        body=json.dumps({
+                            "filename": "Film_Abend.ts",
+                            "src_location": "internal",
+                            "dest_location": "usb",
+                            "dest_folder": "Filme",
+                        }).encode(),
+                        headers=[(b"content-type", b"application/json")],
+                    )
+                    self.assertEqual(st_m, 200)
+                    self.assertTrue(json.loads(raw_m.decode())["success"])
+                    self.assertFalse(good_ts.exists())
+                    self.assertTrue((usb_dir / "Filme" / "Film_Abend.ts").is_file())
+                    self.assertTrue((usb_dir / "Filme" / "Film_Abend.nfo").is_file())
+                    self.assertTrue((usb_dir / "Filme" / "Film_Abend.jpg").is_file())
+
+                    st_l, _, raw_l = _http_call("GET", "/api/recordings?probe=0")
+                    self.assertEqual(st_l, 200)
+                    items = json.loads(raw_l.decode())["recordings"]
+                    moved = next(i for i in items if i["filename"] == "Film_Abend.ts")
+                    self.assertEqual(moved["location"], "usb")
+                    self.assertEqual(moved["folder"], "Filme")
+                    self.assertEqual(moved["rel_path"], "Filme/Film_Abend.ts")
+
+                    st_s, _, _ = _http_call("GET", "/api/storage/status")
+                    self.assertEqual(st_s, 200)
+
+                    st_t, _, raw_t = _http_call(
+                        "POST",
+                        "/api/storage/target",
+                        body=json.dumps({"target": "internal"}).encode(),
+                        headers=[(b"content-type", b"application/json")],
+                    )
+                    self.assertEqual(st_t, 200)
+                    self.assertEqual(json.loads(raw_t.decode())["storage"]["active_target"], "internal")
+            finally:
+                manager.settings_mgr.update({"recording_dir": orig_rec_dir})
+
 
 if __name__ == "__main__":
     unittest.main()
