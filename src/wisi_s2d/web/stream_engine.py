@@ -29,6 +29,7 @@ log = logging.getLogger("wisi.ui.stream_engine")
 TIMESHIFT_MAX_BYTES = 256 * 1024 * 1024
 TIMESHIFT_TRIM_KEEP_BYTES = 128 * 1024 * 1024
 MIN_FREE_DISK_BYTES = 300 * 1024 * 1024
+IDLE_AUTO_STOP_SECONDS = 45.0
 
 
 def select_timeshift_location(fallback_dir: Path | None = None) -> tuple[Path, bool, int]:
@@ -79,6 +80,9 @@ class StreamEngine:
         self.timeshift_lock = threading.Lock()
         self._timeshift_bytes = 0
         self._timeshift_disk_full = False
+        self.idle_auto_stop_sec: float = IDLE_AUTO_STOP_SECONDS
+        self._last_client_seen_at: float = time.monotonic()
+        self._last_idle_chk_at: float = 0.0
         if self.timeshift_path.is_file():
             try:
                 self.timeshift_path.unlink()
@@ -135,6 +139,8 @@ class StreamEngine:
                     self.timeshift_file = None
 
             self.active_service = svc
+            self._last_client_seen_at = time.monotonic()
+            self._last_idle_chk_at = 0.0
             self.stream_stop_event.clear()
             self.stream_stats = {
                 "is_streaming": True,
@@ -172,7 +178,16 @@ class StreamEngine:
                 self.stream_thread = None
 
             self.active_service = None
-            self.stream_stats["is_streaming"] = False
+            self.stream_stats.update({
+                "is_streaming": False,
+                "channel_name": "",
+                "prog_idx": 0,
+                "kbps": 0.0,
+                "bytes": 0,
+                "blocks": 0,
+                "elapsed": 0.0,
+                "pipeline": "",
+            })
 
             if self.manager.recording_active:
                 self.manager.stop_recording()
@@ -193,10 +208,40 @@ class StreamEngine:
                         pass
                 self.stream_clients.clear()
 
+    def _has_active_consumers(self) -> bool:
+        with self.stream_clients_lock:
+            if len(self.stream_clients) > 0:
+                return True
+        if self.manager.recording_active:
+            return True
+        hls_mgr = getattr(self.manager, "hls_mgr", None)
+        if hls_mgr is not None:
+            sess = getattr(hls_mgr, "_live_session", None)
+            if sess is not None and not getattr(sess, "stopped", True):
+                return True
+        return False
+
+    def _check_idle_timeout(self) -> None:
+        now = time.monotonic()
+        if (now - self._last_idle_chk_at) < 1.0:
+            return
+        self._last_idle_chk_at = now
+        if self._has_active_consumers():
+            self._last_client_seen_at = now
+            return
+        if self.idle_auto_stop_sec > 0 and (now - self._last_client_seen_at) >= self.idle_auto_stop_sec:
+            log.info(
+                "Keine aktiven Stream-Clients seit %.0f s – stoppe Leerlauf-Stream automatisch.",
+                now - self._last_client_seen_at,
+            )
+            self.stream_stop_event.set()
+            threading.Thread(target=self.stop_stream, daemon=True, name="wisi-idle-stop").start()
+
     def _run_stream_worker(self, svc: ServiceEntry) -> None:
         def on_chunk(chunk: bytes) -> None:
             if self.stream_stop_event.is_set():
                 return
+            self._check_idle_timeout()
             with self.stream_clients_lock:
                 for q in list(self.stream_clients):
                     try:
@@ -261,12 +306,16 @@ class StreamEngine:
         q: queue.Queue[bytes] = queue.Queue(maxsize=300)
         with self.stream_clients_lock:
             self.stream_clients.append(q)
+        self._last_client_seen_at = time.monotonic()
         return q
 
     def unsubscribe_client(self, q: queue.Queue[bytes]) -> None:
         with self.stream_clients_lock:
             if q in self.stream_clients:
                 self.stream_clients.remove(q)
+            empty = len(self.stream_clients) == 0
+        if empty:
+            self._last_client_seen_at = time.monotonic()
 
     def _rotate_timeshift_locked(self) -> None:
         """Begrenzt den Timeshift-Puffer auf TIMESHIFT_MAX_BYTES (188B-TS-aligned)."""

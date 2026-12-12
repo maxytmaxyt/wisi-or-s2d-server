@@ -114,6 +114,9 @@ def stream(
 
         with _file_ctx as out:
             t_start = time.monotonic()
+            win_t0 = t_start
+            win_bytes = 0
+            last_live_kbps = 0.0
             block_num = 0
             pull_count = 0
             retry_last = False
@@ -208,10 +211,21 @@ def stream(
 
                     block_num += 1
                     ts_bytes += len(raw_ts_chunk)
+                    win_bytes += len(raw_ts_chunk)
                     retry_last = False
 
-                    elapsed = time.monotonic() - t_start
-                    kbps = (ts_bytes / 1024) / max(elapsed, 0.001)
+                    now_cb = time.monotonic()
+                    elapsed = now_cb - t_start
+                    win_dt = now_cb - win_t0
+                    if win_dt >= 1.5:
+                        last_live_kbps = (win_bytes / 1024) / win_dt
+                        win_t0 = now_cb
+                        win_bytes = 0
+                        kbps = last_live_kbps
+                    elif last_live_kbps > 0:
+                        kbps = last_live_kbps
+                    else:
+                        kbps = (win_bytes / 1024) / max(win_dt, 0.001)
 
                     if status_callback is not None and (block_num % 10 == 0 or block_num == 1):
                         try:

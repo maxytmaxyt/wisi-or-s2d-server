@@ -1514,6 +1514,45 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertIn("tunerGaugeSnr", html_tuner)
         self.assertIn("tunerGaugeLock", html_tuner)
 
+    def test_idle_stream_autostop_and_stats_reset(self) -> None:
+        from wisi_s2d.core.models import ServiceEntry
+        from wisi_s2d.web.stream_engine import StreamEngine
+
+        class DummyMgr:
+            tcp_sock = None
+            recording_active = False
+            hls_mgr = None
+            services: list[ServiceEntry] = []
+            dongle_proxy = None
+
+            class ch_mgr:
+                @staticmethod
+                def ensure_epg_for_service_async(_svc: ServiceEntry) -> None:
+                    pass
+
+            class scheduler:
+                @staticmethod
+                def write_chunk(_chunk: bytes) -> None:
+                    pass
+
+            def stop_recording(self) -> None:
+                pass
+
+        eng = StreamEngine(DummyMgr())  # type: ignore[arg-type]
+        eng.idle_auto_stop_sec = 0.05
+        eng.active_service = ServiceEntry(pat_index=0, prog_idx=219, service_id=28676, name="Comedy Central")
+        eng.stream_stats.update({"is_streaming": True, "bytes": 123456, "elapsed": 999.0, "kbps": 196.0})
+        eng._last_client_seen_at = time.monotonic() - 1.0
+        eng._last_idle_chk_at = 0.0
+
+        eng._check_idle_timeout()
+        self.assertTrue(eng.stream_stop_event.is_set())
+        time.sleep(0.1)
+        self.assertFalse(eng.stream_stats["is_streaming"])
+        self.assertEqual(eng.stream_stats["bytes"], 0)
+        self.assertEqual(eng.stream_stats["elapsed"], 0.0)
+        self.assertEqual(eng.stream_stats["kbps"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
