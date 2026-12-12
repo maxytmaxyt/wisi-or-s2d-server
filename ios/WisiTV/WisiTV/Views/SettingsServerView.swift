@@ -3,34 +3,27 @@ import SwiftUI
 struct SettingsServerView: View {
     @EnvironmentObject private var appState: AppState
     @StateObject private var discovery = ServerDiscovery()
-
-    @State private var directTCPText = "8802"
-    @State private var directUDPText = "8800"
-    @State private var portText = "8888"
-    @State private var loginPassword = ""
     @State private var showSuspendConfirm = false
 
     var body: some View {
         NavigationStack {
             Form {
-                directConnectionSection
-                discoverySection
-                if appState.directConnected {
-                    directHardwareSection
+                connectionSection
+
+                if !discovery.discoveredTargets.isEmpty {
+                    discoveredTargetsSection
                 }
-                localDecryptionSection
-                companionServerSection
-                if appState.companionEnabled {
-                    powerAndWolSection
+
+                playbackSection
+
+                if appState.companionEnabled && (appState.serverReachable || !appState.savedServerMAC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    quickPowerSection
                 }
+
+                detailsNavigationSection
             }
-            .navigationTitle("Direkt & System")
+            .navigationTitle("System")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                directTCPText = String(appState.directTCPPort)
-                directUDPText = String(appState.directUDPPort)
-                portText = String(appState.serverPort)
-            }
             .alert("Server in Energie sparen versetzen?", isPresented: $showSuspendConfirm) {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Energie sparen", role: .destructive) {
@@ -42,39 +35,36 @@ struct SettingsServerView: View {
         }
     }
 
-    private var directConnectionSection: some View {
+    private var connectionSection: some View {
         Section {
-            HStack {
-                Text("Direkt-Protokoll")
+            HStack(spacing: 10) {
+                Image(systemName: appState.directConnected ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundColor(appState.directConnected ? .green : .orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appState.directConnected ? "Direkt verbunden" : "Nicht verbunden")
+                        .font(.subheadline.weight(.semibold))
+                    Text(appState.directConnected ? "TCP :\(appState.directTCPPort) · UDP :\(appState.directUDPPort)" : "Empfänger oder Proxy verbinden")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
                 Spacer()
-                Text(appState.directConnected ? "Verbunden (:8802 / :8800)" : "Getrennt")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(appState.directConnected ? .green : .red)
+                if appState.directConnected {
+                    Text("SNR \(appState.effectiveSignal.quality)%")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.16), in: Capsule())
+                        .foregroundColor(.green)
+                }
             }
 
             HStack {
-                Text("Dongle / Proxy IP")
+                Text("Adresse")
                     .foregroundColor(.secondary)
                 TextField("192.168.179.2 oder Dongle-IP", text: $appState.directHost)
                     .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-            }
-
-            HStack {
-                Text("TCP / UDP Port")
-                    .foregroundColor(.secondary)
-                Spacer()
-                TextField("8802", text: $directTCPText)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 64)
-                Text("/")
-                    .foregroundColor(.secondary)
-                TextField("8800", text: $directUDPText)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 64)
             }
 
             if let err = appState.directError, !err.isEmpty, !appState.directConnected {
@@ -83,41 +73,40 @@ struct SettingsServerView: View {
                     .foregroundColor(.orange)
             }
 
-            Button("Direkt verbinden & Sender laden") {
-                if let t = UInt16(directTCPText), t > 0 { appState.directTCPPort = t }
-                if let u = UInt16(directUDPText), u > 0 { appState.directUDPPort = u }
+            Button {
                 Task { await appState.bootstrap() }
+            } label: {
+                Label("Verbinden & Sender laden", systemImage: "arrow.triangle.2.circlepath")
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-        } header: {
-            Text("Direkte WISI Verbindung (kein Browser / Web-HLS)")
-        } footer: {
-            Text("Nutzt das binäre APIX-Protokoll direkt mit der Hardware oder über den transparenten Raw-Proxy (:8802 / :8800).")
-        }
-    }
 
-    private var discoverySection: some View {
-        Section("Dongle & Proxy im WLAN suchen") {
             Button {
                 discovery.discover(
                     currentHost: appState.directHost,
-                    tcpPort: UInt16(directTCPText) ?? WisiProtocol.defaultTCPPort,
-                    udpPort: UInt16(directUDPText) ?? WisiProtocol.defaultUDPPort,
-                    httpPort: Int(portText) ?? 8888,
+                    tcpPort: appState.directTCPPort,
+                    udpPort: appState.directUDPPort,
+                    httpPort: appState.serverPort,
                     useHTTPS: appState.useHTTPS
                 )
             } label: {
                 HStack {
-                    Label(discovery.isSearching ? "Scanne Heimnetz & Subnetz…" : "Dongle / Proxy automatisch finden", systemImage: "antenna.radiowaves.left.and.right")
+                    Label(discovery.isSearching ? "Suche im Heimnetz…" : "Gerät automatisch suchen", systemImage: "antenna.radiowaves.left.and.right")
                     Spacer()
                     if discovery.isSearching { ProgressView() }
                 }
             }
+        } header: {
+            Text("Empfänger & Verbindung")
+        } footer: {
+            Text("Lädt Sender, EPG und Live-TV direkt über das WISI-Protokoll – Entschlüsselung läuft auf diesem iPhone.")
+        }
+    }
 
+    private var discoveredTargetsSection: some View {
+        Section("Im WLAN gefunden") {
             ForEach(discovery.discoveredTargets) { target in
                 Button {
-                    directTCPText = String(target.tcpPort)
-                    directUDPText = String(target.udpPort)
                     appState.applyDiscoveredTarget(target)
                 } label: {
                     HStack {
@@ -125,56 +114,22 @@ struct SettingsServerView: View {
                             Text(target.displayName)
                                 .font(.subheadline.weight(.medium))
                                 .foregroundColor(.primary)
-                            Text("TCP :\(target.tcpPort) • UDP :\(target.udpPort) • \(target.modelName)")
+                            Text("\(target.host) • \(target.modelName)")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
-                        Image(systemName: "checkmark.circle")
-                            .foregroundColor(.green)
+                        Image(systemName: appState.directHost == target.host ? "checkmark.circle.fill" : "arrow.right.circle")
+                            .foregroundColor(appState.directHost == target.host ? .green : .accentColor)
                     }
                 }
             }
         }
     }
 
-    private var directHardwareSection: some View {
-        Section("WISI Hardware & Signal (0xFA / 0xF6)") {
-            HStack {
-                Text("Modell / Tuner")
-                Spacer()
-                Text("\(appState.directInfo.modelName) • \(appState.directInfo.tunerName)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            HStack {
-                Text("Signal")
-                Spacer()
-                Text("AGC \(appState.directSignal.strength)% • SNR \(appState.directSignal.quality)% \(appState.directSignal.locked ? "🔒" : "")")
-                    .font(.caption.monospacedDigit())
-            }
-            HStack {
-                Text("Firmware / SVN")
-                Spacer()
-                Text("\(appState.directInfo.swVersionStr) • SVN \(appState.directInfo.svnRevision)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundColor(.secondary)
-            }
-            if !appState.directInfo.chipId.isEmpty {
-                HStack {
-                    Text("Chip-ID / MAC")
-                    Spacer()
-                    Text("\(appState.directInfo.chipId) • \(appState.directInfo.dongleMac)")
-                        .font(.caption2.monospaced())
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
-    }
-
-    private var localDecryptionSection: some View {
-        Section {
-            Picker("Wiedergabe-Engine", selection: $appState.playbackMode) {
+    private var playbackSection: some View {
+        Section("Wiedergabe") {
+            Picker("Modus", selection: $appState.playbackMode) {
                 ForEach(PlaybackMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
                 }
@@ -184,7 +139,7 @@ struct SettingsServerView: View {
             }
 
             if appState.playbackMode == .direct {
-                Picker("Puffer auf iPhone", selection: $appState.bufferPreset) {
+                Picker("WLAN-Puffer", selection: $appState.bufferPreset) {
                     ForEach(DirectBufferPreset.allCases) { preset in
                         Text(preset.displayName).tag(preset)
                     }
@@ -192,130 +147,21 @@ struct SettingsServerView: View {
                 .onChange(of: appState.bufferPreset) { _ in
                     appState.syncClientConfiguration()
                 }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("AES-128-ECB Schlüssel (32 Hex-Zeichen)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                TextField(WisiTSDecryptor.defaultHexKey, text: $appState.aesHexKey)
-                    .font(.caption.monospaced())
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .onChange(of: appState.aesHexKey) { _ in
-                        appState.syncClientConfiguration()
+            } else {
+                Picker("HLS-Format", selection: $appState.selectedFormat) {
+                    ForEach(StreamFormat.allCases) { fmt in
+                        Text(fmt.displayName).tag(fmt)
                     }
-            }
-
-            if appState.aesHexKey.uppercased() != WisiTSDecryptor.defaultHexKey {
-                Button("Standard-Schlüssel wiederherstellen") {
-                    appState.aesHexKey = WisiTSDecryptor.defaultHexKey
+                }
+                .onChange(of: appState.selectedFormat) { _ in
                     appState.syncClientConfiguration()
                 }
-                .font(.caption)
             }
-        } header: {
-            Text("Lokale AES-128-ECB Entschlüsselung (CommonCrypto)")
-        } footer: {
-            Text("Im Direkt-Modus entschlüsselt dein iPhone alle verschlüsselten 188-Byte MPEG-TS-Pakete selbst lokal im Speicher (0 % Crypto-/Transcode-Last auf dem Server).")
         }
     }
 
-    private var companionServerSection: some View {
-        Section {
-            Toggle("Dell Companion-Server nutzen (Timer / NAS)", isOn: $appState.companionEnabled)
-                .onChange(of: appState.companionEnabled) { _ in
-                    appState.syncClientConfiguration()
-                }
-
-            if appState.companionEnabled {
-                HStack {
-                    Text("HTTP Status")
-                    Spacer()
-                    Text(appState.serverReachable ? "Erreichbar" : "Aus / nicht erreichbar")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(appState.serverReachable ? .green : .secondary)
-                }
-
-                HStack {
-                    Text("Server IP / Host")
-                        .foregroundColor(.secondary)
-                    TextField("192.168.179.2", text: $appState.serverHost)
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                }
-
-                HStack {
-                    Text("HTTP Port")
-                        .foregroundColor(.secondary)
-                    TextField("8888", text: $portText)
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.trailing)
-                }
-
-                Toggle("HTTPS nutzen (:8443)", isOn: $appState.useHTTPS)
-                    .onChange(of: appState.useHTTPS) { isHttps in
-                        if isHttps && portText == "8888" { portText = "8443" }
-                        if !isHttps && portText == "8443" { portText = "8888" }
-                    }
-
-                if appState.useHTTPS {
-                    Toggle("Lokale CA / Self-Signed erlauben", isOn: $appState.allowUntrustedHTTPS)
-                }
-
-                if appState.playbackMode == .serverHLS {
-                    Picker("Server HLS-Format", selection: $appState.selectedFormat) {
-                        ForEach(StreamFormat.allCases) { fmt in
-                            Text(fmt.displayName).tag(fmt)
-                        }
-                    }
-                    .onChange(of: appState.selectedFormat) { _ in
-                        appState.syncClientConfiguration()
-                    }
-                }
-
-                Button("Companion speichern & testen") {
-                    if let p = Int(portText), (1...65535).contains(p) {
-                        appState.serverPort = p
-                    }
-                    Task { await appState.bootstrap() }
-                }
-
-                if appState.authRequired {
-                    SecureField("Server-Passwort", text: $loginPassword)
-                    Button("Am Server anmelden") {
-                        Task { await appState.login(password: loginPassword) }
-                    }
-                    .disabled(loginPassword.isEmpty)
-                }
-            }
-        } header: {
-            Text("Optional: Dell Server Companion (nur Timer, Archiv & WoL)")
-        }
-    }
-
-    private var powerAndWolSection: some View {
-        Section("Energie sparen & Wake-on-LAN") {
-            HStack {
-                Text("Server-MAC")
-                    .foregroundColor(.secondary)
-                TextField("AA:BB:CC:DD:EE:FF", text: $appState.savedServerMAC)
-                    .multilineTextAlignment(.trailing)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-            }
-
-            if let pwr = appState.powerStatus {
-                HStack {
-                    Text("RTC / WoL")
-                    Spacer()
-                    Text("RTC \(pwr.rtcSupported == true ? "OK" : "Aus") • WoL \(pwr.wolMode ?? "-")")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-
+    private var quickPowerSection: some View {
+        Section("Dell-Server Energie") {
             Button {
                 appState.syncClientConfiguration()
                 Task { await appState.wakeServer() }
@@ -327,9 +173,275 @@ struct SettingsServerView: View {
             Button(role: .destructive) {
                 showSuspendConfirm = true
             } label: {
-                Label("Server in Energie sparen versetzen", systemImage: "moon.zzz.fill")
+                Label("In Energie sparen versetzen", systemImage: "moon.zzz.fill")
             }
             .disabled(!appState.serverReachable)
+        }
+    }
+
+    private var detailsNavigationSection: some View {
+        Section("Weitere Einstellungen") {
+            NavigationLink {
+                HardwareSignalDetailView()
+            } label: {
+                HStack {
+                    Label("Hardware & Signal", systemImage: "cpu")
+                    Spacer()
+                    Text(appState.directConnected ? appState.directInfo.modelName : "Offline")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            NavigationLink {
+                CompanionSettingsView()
+            } label: {
+                HStack {
+                    Label("Dell Server Companion", systemImage: "server.rack")
+                    Spacer()
+                    Text(appState.companionEnabled ? (appState.serverReachable ? "Aktiv" : "Standby") : "Aus")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            NavigationLink {
+                AdvancedProtocolSettingsView()
+            } label: {
+                HStack {
+                    Label("Erweitert (Ports & AES)", systemImage: "slider.horizontal.3")
+                    Spacer()
+                    Text(":\(appState.directTCPPort)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct HardwareSignalDetailView: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        Form {
+            Section("Tuner & Signal (0xF6/0x02)") {
+                infoRow("Status", appState.directConnected ? "Verbunden" : "Getrennt")
+                infoRow("Signal (AGC)", "\(appState.effectiveSignal.strength)%")
+                infoRow("Qualität (SNR)", "\(appState.effectiveSignal.quality)% \(appState.effectiveSignal.locked ? "🔒" : "")")
+            }
+
+            Section("Gerätedaten (0xFA)") {
+                infoRow("Modell", appState.directInfo.modelName)
+                infoRow("Tuner-Typ", appState.directInfo.tunerName)
+                infoRow("Firmware", appState.directInfo.swVersionStr)
+                infoRow("Hardware", appState.directInfo.hwVersionStr)
+                infoRow("SVN-Revision", "\(appState.directInfo.svnRevision)")
+                if !appState.directInfo.chipId.isEmpty {
+                    infoRow("Chip-ID", appState.directInfo.chipId)
+                }
+                if !appState.directInfo.dongleMac.isEmpty {
+                    infoRow("Dongle-MAC", appState.directInfo.dongleMac)
+                }
+            }
+
+            if appState.activeProgIdx != nil && appState.playbackMode == .direct {
+                Section("Lokale Entschlüsselung") {
+                    infoRow("Verfahren", "AES-128-ECB (CommonCrypto)")
+                    infoRow("Entschlüsselte Pakete", "\(appState.directStats.encryptedPackets)")
+                    infoRow("Verworfene Syncs", "\(appState.directStats.syncDrops)")
+                    infoRow("Empfangen", String(format: "%.1f MB", Double(appState.directStats.bytes) / 1_048_576.0))
+                }
+            }
+
+            Section {
+                Button("Daten neu auslesen") {
+                    Task { await appState.bootstrap() }
+                }
+            }
+        }
+        .navigationTitle("Hardware & Signal")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(value)
+                .font(.caption.monospaced())
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+private struct CompanionSettingsView: View {
+    @EnvironmentObject private var appState: AppState
+    @State private var portText = "8888"
+    @State private var loginPassword = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Dell Server Companion nutzen", isOn: $appState.companionEnabled)
+                    .onChange(of: appState.companionEnabled) { _ in
+                        appState.syncClientConfiguration()
+                    }
+            } footer: {
+                Text("Optional für Server-Timer, Server-Aufnahmen, Wake-on-LAN sowie den Server-HLS-Modus (AirPlay / PiP).")
+            }
+
+            if appState.companionEnabled {
+                Section("Server-Verbindung") {
+                    HStack {
+                        Text("Status")
+                        Spacer()
+                        Text(appState.serverReachable ? "Erreichbar" : "Nicht erreichbar")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(appState.serverReachable ? .green : .secondary)
+                    }
+
+                    HStack {
+                        Text("IP / Host")
+                            .foregroundColor(.secondary)
+                        TextField("192.168.179.2", text: $appState.serverHost)
+                            .multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+
+                    HStack {
+                        Text("HTTP Port")
+                            .foregroundColor(.secondary)
+                        TextField("8888", text: $portText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    Toggle("HTTPS nutzen (:8443)", isOn: $appState.useHTTPS)
+                        .onChange(of: appState.useHTTPS) { isHttps in
+                            if isHttps && portText == "8888" { portText = "8443" }
+                            if !isHttps && portText == "8443" { portText = "8888" }
+                        }
+
+                    if appState.useHTTPS {
+                        Toggle("Self-Signed CA erlauben", isOn: $appState.allowUntrustedHTTPS)
+                    }
+
+                    Button("Speichern & testen") {
+                        if let p = Int(portText), (1...65535).contains(p) {
+                            appState.serverPort = p
+                        }
+                        Task { await appState.bootstrap() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
+                if appState.authRequired {
+                    Section("Anmeldung") {
+                        SecureField("Server-Passwort", text: $loginPassword)
+                        Button("Anmelden") {
+                            Task { await appState.login(password: loginPassword) }
+                        }
+                        .disabled(loginPassword.isEmpty)
+                    }
+                }
+
+                Section("Wake-on-LAN & RTC") {
+                    HStack {
+                        Text("Server-MAC")
+                            .foregroundColor(.secondary)
+                        TextField("AA:BB:CC:DD:EE:FF", text: $appState.savedServerMAC)
+                            .multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+
+                    if let pwr = appState.powerStatus {
+                        HStack {
+                            Text("Status")
+                            Spacer()
+                            Text("RTC \(pwr.rtcSupported == true ? "OK" : "Aus") • WoL \(pwr.wolMode ?? "-")")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Dell Server Companion")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            portText = String(appState.serverPort)
+        }
+    }
+}
+
+private struct AdvancedProtocolSettingsView: View {
+    @EnvironmentObject private var appState: AppState
+    @State private var directTCPText = "8802"
+    @State private var directUDPText = "8800"
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("TCP-Steuerport")
+                        .foregroundColor(.secondary)
+                    TextField("8802", text: $directTCPText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                HStack {
+                    Text("UDP-Streamport")
+                        .foregroundColor(.secondary)
+                    TextField("8800", text: $directUDPText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                Button("Ports übernehmen & neu verbinden") {
+                    if let t = UInt16(directTCPText), t > 0 { appState.directTCPPort = t }
+                    if let u = UInt16(directUDPText), u > 0 { appState.directUDPPort = u }
+                    Task { await appState.bootstrap() }
+                }
+            } header: {
+                Text("Binärprotokoll-Ports")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("AES-128-ECB Schlüssel (32 Hex-Zeichen)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    TextField(WisiTSDecryptor.defaultHexKey, text: $appState.aesHexKey)
+                        .font(.caption.monospaced())
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onChange(of: appState.aesHexKey) { _ in
+                            appState.syncClientConfiguration()
+                        }
+                }
+
+                if appState.aesHexKey.uppercased() != WisiTSDecryptor.defaultHexKey {
+                    Button("Standard-Schlüssel wiederherstellen") {
+                        appState.aesHexKey = WisiTSDecryptor.defaultHexKey
+                        appState.syncClientConfiguration()
+                    }
+                }
+            } header: {
+                Text("Lokale Entschlüsselung")
+            } footer: {
+                Text("Standardmäßig nutzt der WISI OR S2D den Schlüssel 1234567880ABCDEF1234567880ABCDEF.")
+            }
+        }
+        .navigationTitle("Erweitert")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            directTCPText = String(appState.directTCPPort)
+            directUDPText = String(appState.directUDPPort)
         }
     }
 }
