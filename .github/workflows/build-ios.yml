@@ -50,6 +50,8 @@ jobs:
       - name: Build Unsigned Release Archive
         working-directory: ios/WisiTV
         run: |
+          mkdir -p build
+          set +e
           xcodebuild archive \
             -project WisiTV.xcodeproj \
             -scheme WisiTV \
@@ -59,7 +61,15 @@ jobs:
             -clonedSourcePackagesDirPath .spm-packages \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" > build/xcodebuild.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            grep -E "(^| )error:|fatal error:|Undefined symbol|ld: |xcodebuild: error:" build/xcodebuild.log | head -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            tail -n 120 build/xcodebuild.log
+            exit $RC
+          fi
 
       - name: Package Unsigned IPA
         working-directory: ios/WisiTV/build
