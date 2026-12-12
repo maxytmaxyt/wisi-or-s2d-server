@@ -12,8 +12,9 @@ from starlette.responses import HTMLResponse
 
 from .state import STATIC_DIR
 
+_ASSET_VERSION = str(int(time.time()))
 _BASE_CSS = ("tokens.css", "header.css", "gauges.css", "buttons.css", "nav.css", "cards.css")
-_BASE_JS = ("core.js", "connection.js", "status_panels.js", "status_poll.js", "pwa_install.js")
+_BASE_JS = ("core.js", "nav_fast.js", "connection.js", "status_panels.js", "status_poll.js", "pwa_install.js")
 
 _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "tv": {
@@ -33,7 +34,7 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     },
     "recordings": {
         "title": "WISI OR S2D – Aufnahmen & Timer",
-        "css": (*_BASE_CSS, "forms.css", "recordings.css", "rec_storage.css"),
+        "css": (*_BASE_CSS, "forms.css", "system.css", "recordings.css", "rec_storage.css"),
         "js": (*_BASE_JS, "recordings.js", "recordings_media.js", "rec_storage.js", "rec_usb.js", "timers.js", "auto_timers.js"),
     },
     "system": {
@@ -52,7 +53,7 @@ def _read_tpl(rel_path: str) -> str:
 def render_page(page_key: str) -> str:
     """Setzt Layout, Header, Navigation und die gewählte Unterseite zusammen."""
     cfg = _PAGE_CONFIG.get(page_key, _PAGE_CONFIG["tv"])
-    v_param = f"?v={int(time.time())}"
+    v_param = f"?v={_ASSET_VERSION}"
 
     nav = _read_tpl("partials/nav.html")
     for key in ("tv", "epg", "tuner", "recordings", "system"):
@@ -88,13 +89,12 @@ def render_page(page_key: str) -> str:
 
 
 async def page_response(request: Request, page_key: str = "tv") -> HTMLResponse:
-    """Liefert eine Unterseite ohne Browser-Cache aus."""
+    """Liefert eine Unterseite mit schnellem Revalidate-Caching aus."""
     return HTMLResponse(
         render_page(page_key),
         headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
+            "Cache-Control": "no-cache",
+            "Vary": "Accept-Encoding",
         },
     )
 

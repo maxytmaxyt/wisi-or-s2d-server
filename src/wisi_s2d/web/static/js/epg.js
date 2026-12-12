@@ -42,11 +42,18 @@ async function loadEpg() {
   if (!grid) return;
   try {
     if (currentChannels.length === 0) {
-      const chRes = await fetch('/api/channels');
-      if (chRes.ok) currentChannels = (await chRes.json()).channels || [];
+      const chCache = window.swrCacheGet ? window.swrCacheGet('channels') : null;
+      if (chCache && chCache.channels) currentChannels = chCache.channels;
+      else {
+        const chRes = await fetch('/api/channels');
+        if (chRes.ok) currentChannels = (await chRes.json()).channels || [];
+      }
     }
+    const cachedEpg = window.swrCacheGet ? window.swrCacheGet('epg') : null;
+    if (cachedEpg && cachedEpg.epg) { cachedEpgData = cachedEpg.epg; renderEpg(); }
     const res = await fetch('/api/epg');
     const data = await res.json();
+    if (window.swrCacheSet) window.swrCacheSet('epg', data);
     cachedEpgData = data.epg || {};
     renderEpg();
   } catch (err) {

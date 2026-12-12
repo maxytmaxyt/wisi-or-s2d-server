@@ -74,3 +74,7 @@ main {
   font-size: 0.84rem;
   padding: 10px 0;
 }
+
+@view-transition {
+  navigation: auto;
+}

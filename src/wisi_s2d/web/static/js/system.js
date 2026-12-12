@@ -5,19 +5,16 @@
 async function loadInfo() {
   const div = document.getElementById('infoTable');
   if (!div) return;
-  try {
-    const res = await fetch('/api/info');
-    const data = await res.json();
+  const _render = data => {
     const info = data.info || {};
     const vd = data.virtual_dongle || {};
-    const val = (v) => (v !== undefined && v !== null && v !== '' ? escapeHtml(v) : '-');
+    const val = v => (v !== undefined && v !== null && v !== '' ? escapeHtml(v) : '-');
     const hw = (info.hw_version_str || info.hw_version);
     const sw = (info.sw_version_str || info.sw_version);
     const ldr = (info.loader_version_str || info.loader_version);
     const vdState = vd.running
       ? `Aktiv (TCP :${vd.tcp_port || 8802} / UDP :${vd.udp_port || 8800})${vd.client_ip ? ' · App: ' + vd.client_ip : ''}`
       : (vd.last_error ? `Fehler: ${vd.last_error}` : 'Deaktiviert');
-
     const specs = [
       { label: 'Modellname', value: val(info.model_name) },
       { label: 'Tuner-Typ', value: `${val(info.tuner_name || 'DVB-S2')} (${val(info.tuner_type)})` },
@@ -33,8 +30,15 @@ async function loadInfo() {
       { label: 'Seriennummer', value: val(info.serial_id), mono: true },
       { label: 'Chip-ID', value: val(info.chip_id), mono: true },
     ];
-    div.innerHTML = `<div class="info-grid">${specs.map(s => `
-      <div class="info-tile"><div class="info-tile-label">${escapeHtml(s.label)}</div><div class="info-tile-val ${s.mono ? 'mono' : ''}">${s.value}</div></div>`).join('')}</div>`;
+    div.innerHTML = `<div class="info-grid">${specs.map(s => `<div class="info-tile"><div class="info-tile-label">${escapeHtml(s.label)}</div><div class="info-tile-val ${s.mono ? 'mono' : ''}">${s.value}</div></div>`).join('')}</div>`;
+  };
+  try {
+    const cached = window.swrCacheGet ? window.swrCacheGet('sysinfo') : null;
+    if (cached && cached.info) _render(cached);
+    const res = await fetch('/api/info');
+    const data = await res.json();
+    if (window.swrCacheSet) window.swrCacheSet('sysinfo', data);
+    _render(data);
   } catch (err) {
     div.innerHTML = `<p class="empty-msg">Fehler beim Laden: ${escapeHtml(err)}</p>`;
   }

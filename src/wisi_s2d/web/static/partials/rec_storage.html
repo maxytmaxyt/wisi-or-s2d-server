@@ -1,29 +1,22 @@
-<section class="panel rec-panel" data-rec-tab="storage">
-  <div class="panel-header">
-    <div>
-      <div class="panel-title">Speicherorte &amp; USB-Aufnahme-Stick</div>
-      <div class="panel-sub">USB-Stick als dauerhaftes Aufnahme-Ziel vorbereiten (schont die interne eMMC und vermeidet Speicher-Engpässe).</div>
+<div class="rec-panel" data-rec-tab="storage">
+  <div class="channels-card">
+    <div class="card-header-row" style="flex-wrap:wrap;">
+      <div>
+        <h3>Speicherorte &amp; USB-Aufnahme-Stick</h3>
+        <p class="card-subtitle">USB-Stick als dauerhaftes Aufnahme-Ziel vorbereiten (schont die interne eMMC und vermeidet Platzmangel).</p>
+      </div>
+      <button type="button" class="primary sm" onclick="loadStoragePanel()">USB-Sticks suchen</button>
     </div>
-    <div class="btn-row">
-      <button class="btn btn-primary btn-sm" onclick="loadStoragePanel()">USB-Sticks suchen</button>
-    </div>
-  </div>
 
-  <div id="recStorageCards" class="storage-grid"></div>
+    <div id="recStorageCards" class="storage-grid"></div>
 
-  <div class="panel-sub" style="margin:14px 0 8px;">
-    <strong>Angeschlossene USB-Laufwerke:</strong>
-    Für HD-Aufnahmen (&gt; 4 GB pro Film) wird <code>ext4</code> empfohlen (wird mit <code>nofail</code> fest in <code>/etc/fstab</code> eingetragen).
-  </div>
-
-  <div class="form-row" style="margin-bottom:10px;">
-    <div class="form-group" style="max-width:220px; margin-bottom:0;">
-      <label for="usbLabelInput">Stick-Bezeichnung (ext4)</label>
-      <input id="usbLabelInput" type="text" value="WISI_REC" maxlength="16">
+    <div class="sys-divider">
+      <div class="sys-group-label">Angeschlossene USB-Laufwerke</div>
+      <p class="card-subtitle" style="margin-bottom:10px;">Für HD-Aufnahmen (&gt; 4 GB pro Film) wird <code>ext4</code> empfohlen (wird mit <code>nofail</code> in <code>/etc/fstab</code> eingetragen).</p>
+      <div class="form-row" style="margin-bottom:10px;">
+        <div class="form-group" style="max-width:220px;"><label for="usbLabelInput">Stick-Bezeichnung (ext4)</label><input id="usbLabelInput" type="text" value="WISI_REC" maxlength="16"></div>
+      </div>
+      <div id="usbDevicesList" class="item-list"><div class="empty-msg">Klicke auf „USB-Sticks suchen“, um angeschlossene USB-Laufwerke zu laden.</div></div>
     </div>
   </div>
-
-  <div id="usbDevicesList" class="item-list">
-    <div class="empty-msg">Klicke auf „USB-Sticks suchen“, um angeschlossene USB-Laufwerke zu laden.</div>
-  </div>
-</section>
+</div>

@@ -9,23 +9,23 @@ function updateDiskStatusUi() {
   if (chip) chip.textContent = s.active_target === 'usb' ? 'Ziel: USB-Stick' : 'Ziel: Intern';
   if (badge) {
     badge.textContent = `Speicher (${s.active_target === 'usb' ? 'USB' : 'Intern'}): ${freeTxt} frei`;
-    badge.className = 'pill mono ' + (freeMb < 500 ? 'pill-err' : (freeMb < 1500 ? 'pill-warn' : 'pill-ok'));
+    badge.className = 'tag mono ' + (freeMb < 500 ? 'enc' : (freeMb < 1500 ? 'radio' : 'fta'));
   }
   const cards = document.getElementById('recStorageCards');
   if (cards) cards.innerHTML = _renderStorageCard('internal', 'Interner Speicher (eMMC)', s.internal, s.active_target === 'internal') + _renderStorageCard('usb', 'USB-Aufnahme-Stick', s.usb, s.active_target === 'usb');
 }
 
 function _renderStorageCard(key, title, info, isActive) {
-  if (!info) return `<div class="storage-card"><div class="storage-card-head"><strong>${title}</strong><span class="pill">Nicht verbunden</span></div><div class="hint">Kein USB-Stick eingehängt (/mnt/wisi-usb). Unten suchen &amp; einrichten.</div></div>`;
+  if (!info) return `<div class="storage-card"><div class="storage-card-head"><strong>${escapeHtml(title)}</strong><span class="tag neutral">Nicht verbunden</span></div><div class="card-subtitle">Kein USB-Stick eingehängt (/mnt/wisi-usb). Unten suchen &amp; einrichten.</div></div>`;
   const total = Math.max(1, Number(info.total_mb || 1));
   const usedPct = Math.min(100, Math.max(0, Math.round(((total - Number(info.free_mb || 0)) / total) * 100)));
   const freeLabel = info.free_mb >= 2048 ? `${(info.free_mb / 1024).toFixed(1)} GB frei` : `${Math.round(info.free_mb)} MB frei`;
   const totLabel = info.total_mb >= 2048 ? `${(info.total_mb / 1024).toFixed(1)} GB` : `${Math.round(info.total_mb)} MB`;
   return `<div class="storage-card ${isActive ? 'active' : ''}">
-    <div class="storage-card-head"><strong>${title}</strong>${isActive ? '<span class="pill pill-ok">Aktiv</span>' : `<button class="btn btn-xs btn-primary" onclick="setStorageTarget('${key}')">Als Ziel nutzen</button>`}</div>
-    <div class="mono" style="font-size:11.5px; color:var(--text-muted);">${escHtml(info.dir)}</div>
+    <div class="storage-card-head"><strong>${escapeHtml(title)}</strong>${isActive ? '<span class="tag fta">Aktiv</span>' : `<button type="button" class="primary sm" onclick="setStorageTarget('${key}')">Als Ziel nutzen</button>`}</div>
+    <div class="mono card-subtitle">${escapeHtml(info.dir)}</div>
     <div class="storage-bar"><span style="width:${usedPct}%"></span></div>
-    <div class="btn-row" style="justify-content:space-between; font-size:12px;"><span>${freeLabel}</span><span class="text-dim">Gesamt: ${totLabel}</span></div>
+    <div class="card-header-row" style="font-size:0.77rem;"><span>${freeLabel}</span><span class="card-subtitle">Gesamt: ${totLabel}</span></div>
   </div>`;
 }
 
@@ -43,7 +43,7 @@ function _collectDropTargets() {
 function renderStorageDropzones() {
   const strip = document.getElementById('recDropzones');
   if (!strip) return;
-  strip.innerHTML = _collectDropTargets().map(t => `<button type="button" class="dropzone-tile" data-dest-loc="${escHtml(t.loc)}" data-dest-folder="${escHtml(t.folder)}"><span class="dropzone-tile-title">${escHtml(t.title)}</span><span class="dropzone-tile-sub">${escHtml(t.sub)}</span></button>`).join('');
+  strip.innerHTML = _collectDropTargets().map(t => `<button type="button" class="dropzone-tile" data-dest-loc="${escapeHtml(t.loc)}" data-dest-folder="${escapeHtml(t.folder)}"><span class="dropzone-tile-title">${escapeHtml(t.title)}</span><span class="dropzone-tile-sub">${escapeHtml(t.sub)}</span></button>`).join('');
   strip.querySelectorAll('.dropzone-tile').forEach(tile => {
     tile.addEventListener('dragover', e => { e.preventDefault(); tile.classList.add('drag-over'); });
     tile.addEventListener('dragleave', () => tile.classList.remove('drag-over'));
@@ -67,7 +67,7 @@ function openMoveModal(idx) {
   if (!r || !modal || !box) return;
   window.REC_STATE.moveIdx = Number(idx);
   document.getElementById('recMoveTitle').textContent = r.filename;
-  box.innerHTML = _collectDropTargets().map(t => `<button type="button" class="dropzone-tile" data-move-loc="${escHtml(t.loc)}" data-move-folder="${escHtml(t.folder)}"><span class="dropzone-tile-title">${escHtml(t.title)}</span><span class="dropzone-tile-sub">${escHtml(t.sub)}</span></button>`).join('');
+  box.innerHTML = _collectDropTargets().map(t => `<button type="button" class="dropzone-tile" data-move-loc="${escapeHtml(t.loc)}" data-move-folder="${escapeHtml(t.folder)}"><span class="dropzone-tile-title">${escapeHtml(t.title)}</span><span class="dropzone-tile-sub">${escapeHtml(t.sub)}</span></button>`).join('');
   modal.classList.remove('is-hidden');
 }
 
@@ -83,22 +83,22 @@ function closeMoveModal() { document.getElementById('recMoveModal')?.classList.a
 async function executeMoveRecording(idx, destLoc, destFolder) {
   const r = getRecItem(idx);
   if (!r) return;
-  showToast(`Verschiebe ${r.filename}...`);
+  showToast(`Verschiebe ${r.filename}…`);
   const res = await fetch('/api/recordings/move', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename: r.filename, rel_path: r.rel_path, src_location: r.location, src_folder: r.folder, dest_location: destLoc, dest_folder: destFolder || '' }),
   });
   const data = await res.json();
-  showToast(data.message || (data.success ? 'Verschoben' : 'Fehler'));
-  if (data.success) loadRecordings();
+  showToast(data.message || (data.success ? 'Verschoben' : 'Fehler'), data.success ? 'success' : 'error');
+  if (data.success) loadRecordings(false);
 }
 
 async function createRecFolder() {
   const inp = document.getElementById('newFolderNameInput');
   const name = inp?.value.trim() || '';
-  if (!name) return showToast('Bitte Ordnernamen eingeben');
+  if (!name) return showToast('Bitte Ordnernamen eingeben', 'error');
   const res = await fetch('/api/recordings/folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder: name }) });
   const data = await res.json();
-  showToast(data.message || 'Ordner erstellt');
+  showToast(data.message || 'Ordner erstellt', data.success ? 'success' : 'error');
   if (data.success && inp) { inp.value = ''; window.REC_STATE.storage = data.storage; renderStorageDropzones(); renderFolderFilters(); }
 }

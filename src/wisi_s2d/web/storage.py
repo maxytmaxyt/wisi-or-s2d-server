@@ -37,6 +37,7 @@ _AUDIO_RE = re.compile(r"Audio:\s*([a-zA-Z0-9_]+)")
 
 _PROBE_LOCK = threading.Lock()
 _PROBE_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_PROBE_INFLIGHT: set[tuple[str, int, int]] = set()
 
 
 def sanitize_folder_name(raw: str) -> str:
@@ -233,10 +234,27 @@ def _format_hms(total_sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}"
 
 
+def _spawn_bg_probe(path: Path, key: tuple[str, int, int]) -> None:
+    with _PROBE_LOCK:
+        if key in _PROBE_INFLIGHT:
+            return
+        _PROBE_INFLIGHT.add(key)
+
+    def _run() -> None:
+        try:
+            probe_recording_metadata(path, expected_minutes=0, run_ffmpeg=True, non_blocking=False)
+        finally:
+            with _PROBE_LOCK:
+                _PROBE_INFLIGHT.discard(key)
+
+    threading.Thread(target=_run, daemon=True, name="wisi-rec-probe").start()
+
+
 def probe_recording_metadata(
     path: Path,
     expected_minutes: int = 0,
     run_ffmpeg: bool = True,
+    non_blocking: bool = False,
 ) -> dict[str, Any]:
     """Prüft Laufzeit, Codecs, Auflösung & TS-Sync-Vollständigkeit (mit Cache)."""
     try:
@@ -268,8 +286,14 @@ def probe_recording_metadata(
     audio_codec = ""
     resolution = ""
     bitrate_kbps = 0
+    probing_async = False
 
-    ffmpeg_bin = find_ffmpeg() if (run_ffmpeg and st.st_size >= 4096) else None
+    if non_blocking and run_ffmpeg and st.st_size >= 4096 and find_ffmpeg():
+        _spawn_bg_probe(path, key)
+        probing_async = True
+        ffmpeg_bin = None
+    else:
+        ffmpeg_bin = find_ffmpeg() if (run_ffmpeg and st.st_size >= 4096) else None
     if ffmpeg_bin:
         try:
             proc = subprocess.run(
@@ -308,8 +332,9 @@ def probe_recording_metadata(
         "ts_sync_ok": head_ok and tail_ok,
         "ts_head_ok": head_ok,
         "ts_tail_ok": tail_ok,
+        "probing": probing_async,
     }
-    if run_ffmpeg:
+    if run_ffmpeg and not probing_async:
         with _PROBE_LOCK:
             if len(_PROBE_CACHE) > 512:
                 _PROBE_CACHE.clear()

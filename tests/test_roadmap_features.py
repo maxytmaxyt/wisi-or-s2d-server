@@ -1350,7 +1350,7 @@ class RoadmapFeatureTests(unittest.TestCase):
         from wisi_s2d.web.storage import probe_recording_metadata
 
         rec_page = render_page("recordings")
-        self.assertIn("rec-subnav", rec_page)
+        self.assertIn("sys-subnav", rec_page)
         self.assertIn("recDropzones", rec_page)
         self.assertIn("usbDevicesList", rec_page)
         self.assertIn("recMoveModal", rec_page)
@@ -1478,6 +1478,26 @@ class RoadmapFeatureTests(unittest.TestCase):
                 self.assertTrue(st_json["success"])
                 self.assertIn("Update fertig", st_json["log"])
                 self.assertFalse(st_json["update"]["available"])
+
+    def test_fast_navigation_asset_cache_and_recordings_ui_theme(self) -> None:
+        from wisi_s2d.web.pages import _ASSET_VERSION, render_page
+
+        html_tv = render_page("tv")
+        html_rec = render_page("recordings")
+        self.assertIn(f"core.js?v={_ASSET_VERSION}", html_tv)
+        self.assertIn(f"core.js?v={_ASSET_VERSION}", html_rec)
+        self.assertIn("nav_fast.js", html_rec)
+        self.assertIn("sys-header-card", html_rec)
+        self.assertIn("sys-subnav", html_rec)
+        self.assertIn("loadRecordings(false)", html_rec)
+
+        st_static, hdrs_static, _ = _http_call("GET", "/static/css/tokens.css")
+        self.assertEqual(st_static, 200)
+        self.assertIn("max-age=86400", hdrs_static.get("cache-control", ""))
+
+        st_fast, _, raw_fast = _http_call("GET", "/api/recordings?fast=1")
+        self.assertEqual(st_fast, 200)
+        self.assertTrue(json.loads(raw_fast.decode())["success"])
 
 
 if __name__ == "__main__":

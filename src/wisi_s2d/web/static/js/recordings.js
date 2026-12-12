@@ -1,12 +1,13 @@
 window.REC_STATE = {
   list: [], storage: null, filterLoc: 'all', filterFolder: 'all', search: '', moveIdx: -1,
 };
+let _recProbeTimer = null;
 
 function setRecTab(tab) {
   const valid = ['media', 'timers', 'storage', 'all'];
   const active = valid.includes(tab) ? tab : 'media';
   try { localStorage.setItem('wisi_rec_tab', active); } catch (e) {}
-  document.querySelectorAll('.rec-subtab[data-rec-nav]').forEach(b => b.classList.toggle('active', b.dataset.recNav === active));
+  document.querySelectorAll('.sys-subtab[data-rec-nav]').forEach(b => b.classList.toggle('active', b.dataset.recNav === active));
   document.querySelectorAll('.rec-panel[data-rec-tab]').forEach(p => p.classList.toggle('is-hidden', active !== 'all' && p.dataset.recTab !== active));
   if ((active === 'storage' || active === 'all') && typeof loadStoragePanel === 'function') loadStoragePanel();
 }
@@ -25,46 +26,58 @@ function getRecQuery(r) {
   return qs ? `?${qs}` : '';
 }
 
-async function loadRecordings() {
+function _applyRecordingsPayload(data) {
+  window.REC_STATE.list = data.recordings || [];
+  window.REC_STATE.storage = data.storage || null;
+  const errBanner = document.getElementById('recErrorBanner');
+  if (errBanner) {
+    if (data.recording_error) {
+      errBanner.textContent = 'Aufnahme-Warnung: ' + data.recording_error;
+      errBanner.classList.remove('is-hidden');
+    } else errBanner.classList.add('is-hidden');
+  }
+  if (typeof updateDiskStatusUi === 'function') updateDiskStatusUi();
+  if (typeof renderStorageDropzones === 'function') renderStorageDropzones();
+  if (typeof renderFolderFilters === 'function') renderFolderFilters();
+  renderRecordingsList();
+}
+
+async function loadRecordings(fastMode = true) {
   const listEl = document.getElementById('recordingsList');
+  if (fastMode && window.swrCacheGet) {
+    const cached = window.swrCacheGet('recordings');
+    if (cached && cached.recordings) _applyRecordingsPayload(cached);
+  }
   try {
-    const res = await fetch('/api/recordings');
+    const res = await fetch(fastMode ? '/api/recordings?fast=1' : '/api/recordings');
     const data = await res.json();
-    window.REC_STATE.list = data.recordings || [];
-    window.REC_STATE.storage = data.storage || null;
-    const errBanner = document.getElementById('recErrorBanner');
-    if (errBanner) {
-      if (data.recording_error) {
-        errBanner.textContent = 'Aufnahme-Warnung: ' + data.recording_error;
-        errBanner.classList.remove('is-hidden');
-      } else errBanner.classList.add('is-hidden');
+    if (window.swrCacheSet) window.swrCacheSet('recordings', data);
+    _applyRecordingsPayload(data);
+    if (data.probing && !_recProbeTimer) {
+      _recProbeTimer = setTimeout(() => { _recProbeTimer = null; loadRecordings(false); }, 1400);
     }
-    if (typeof updateDiskStatusUi === 'function') updateDiskStatusUi();
-    if (typeof renderStorageDropzones === 'function') renderStorageDropzones();
-    if (typeof renderFolderFilters === 'function') renderFolderFilters();
-    renderRecordingsList();
   } catch (e) {
-    if (listEl) listEl.innerHTML = `<div class="empty-msg">Fehler beim Laden: ${escHtml(e)}</div>`;
+    if (listEl) listEl.innerHTML = `<div class="empty-msg">Fehler beim Laden: ${escapeHtml(e)}</div>`;
   }
 }
 
 async function stopActiveRecordingFromBanner() {
   await fetch('/api/record/stop', { method: 'POST' });
   showToast('Aufnahme beendet');
-  setTimeout(loadRecordings, 450);
+  setTimeout(() => loadRecordings(false), 450);
 }
 
 async function _postRecAction(url, idx, startMsg, fallbackMsg) {
   const r = getRecItem(idx);
   if (!r) return;
-  if (startMsg) showToast(`${startMsg} ${r.filename}...`);
+  if (startMsg) showToast(`${startMsg} ${r.filename}…`);
   const res = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename: r.filename, rel_path: r.rel_path, location: r.location, folder: r.folder }),
   });
   const data = await res.json();
-  showToast(data.message || (data.success ? fallbackMsg : 'Fehler'));
-  loadRecordings();
+  showToast(data.message || (data.success ? fallbackMsg : 'Fehler'), data.success ? 'success' : 'error');
+  loadRecordings(false);
 }
 
 async function deleteRecording(idx) {
@@ -72,8 +85,8 @@ async function deleteRecording(idx) {
   if (!r || !confirm(`Aufnahme "${r.filename}" wirklich löschen?`)) return;
   const res = await fetch(`/api/recordings/${encodeURIComponent(r.filename)}${getRecQuery(r)}`, { method: 'DELETE' });
   const data = await res.json();
-  showToast(data.message || 'Gelöscht');
-  loadRecordings();
+  showToast(data.message || 'Gelöscht', data.success ? 'success' : 'error');
+  loadRecordings(false);
 }
 
 document.addEventListener('click', ev => {
@@ -92,7 +105,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let savedTab = 'media';
   try { savedTab = localStorage.getItem('wisi_rec_tab') || 'media'; } catch (e) {}
   setRecTab(savedTab);
-  loadRecordings();
+  loadRecordings(true);
   loadTimers();
   if (typeof loadAutoTimers === 'function') loadAutoTimers();
   if (typeof loadServerSettings === 'function') loadServerSettings();

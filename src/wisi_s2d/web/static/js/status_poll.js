@@ -29,6 +29,7 @@ async function pollStatus() {
     const res = await fetch('/api/status');
     if (!res.ok) { _scheduleNextPoll(nextDelay); return; }
     const data = await res.json();
+    if (window.swrCacheSet) window.swrCacheSet('status', data);
     nextDelay = _nextPollDelay(data);
     if (typeof data.ffmpeg_available === 'boolean') ffmpegAvailable = data.ffmpeg_available;
 

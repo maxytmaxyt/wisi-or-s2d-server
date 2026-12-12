@@ -130,6 +130,14 @@ index = page_tv
 # ---------------------------------------------------------------------------
 # Starlette Routing
 # ---------------------------------------------------------------------------
+class _CachedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200:
+            resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+
 routes = [
     Route("/", endpoint=page_tv, methods=["GET"]),
     Route("/tv", endpoint=page_tv, methods=["GET"]),
@@ -224,7 +232,7 @@ routes = [
     Route("/api/favorites", endpoint=api_favorites_list, methods=["GET"]),
     Route("/api/favorites/toggle", endpoint=api_favorites_toggle, methods=["POST"]),
     Route("/api/logs", endpoint=api_logs, methods=["GET"]),
-    Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
+    Mount("/static", app=_CachedStaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 
 middleware = [

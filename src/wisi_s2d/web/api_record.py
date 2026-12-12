@@ -85,13 +85,15 @@ async def api_timeshift_save(request: Request) -> JSONResponse:
 async def api_recordings_list(request: Request) -> JSONResponse:
     """Listet alle vorhandenen Aufnahmen auf."""
     probe = request.query_params.get("probe", "1") != "0"
-    recs = await asyncio.to_thread(manager.scheduler.list_recordings, probe)
+    fast = request.query_params.get("fast", "0") == "1"
+    recs = await asyncio.to_thread(manager.scheduler.list_recordings, probe, fast)
     storage_info = await asyncio.to_thread(get_storage_overview, _sched.RECORDINGS_DIR, manager.settings_mgr)
     return JSONResponse({
         "success": True,
         "recordings": recs,
         "storage": storage_info,
         "recording_error": manager.scheduler.recording_error,
+        "probing": any(bool(r.get("probing")) for r in recs),
     })
 
 

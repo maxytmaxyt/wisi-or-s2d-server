@@ -3,15 +3,17 @@ function setRecView(mode) {
   if (!list) return;
   const isGallery = mode === 'gallery';
   list.classList.toggle('rec-gallery', isGallery);
-  document.getElementById('btnRecListView')?.classList.toggle('btn-primary', !isGallery);
-  document.getElementById('btnRecGalleryView')?.classList.toggle('btn-primary', isGallery);
+  const bL = document.getElementById('btnRecListView');
+  const bG = document.getElementById('btnRecGalleryView');
+  if (bL) bL.className = isGallery ? 'secondary sm' : 'primary sm';
+  if (bG) bG.className = isGallery ? 'primary sm' : 'secondary sm';
   try { localStorage.setItem('wisi_rec_view', mode); } catch (e) {}
 }
 
 function setRecFilter(kind, value) {
   if (kind === 'loc') {
     window.REC_STATE.filterLoc = value;
-    document.querySelectorAll('#recLocFilters .filter-chip').forEach(b => b.classList.toggle('active', b.dataset.recLoc === value));
+    document.querySelectorAll('#recLocFilters .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.recLoc === value));
   } else if (kind === 'folder') {
     window.REC_STATE.filterFolder = value;
     renderFolderFilters();
@@ -30,35 +32,40 @@ function renderFolderFilters() {
   ((window.REC_STATE.storage && window.REC_STATE.storage.folders) || []).forEach(f => folders.add(f));
   const items = [['all', 'Alle Ordner'], ['__root__', 'Hauptordner'], ...Array.from(folders).sort().map(f => [f, f])];
   box.innerHTML = items.map(([val, label]) =>
-    `<button class="filter-chip ${cur === val ? 'active' : ''}" onclick="setRecFilter('folder', '${escHtml(val)}')">${escHtml(label)}</button>`
+    `<button type="button" class="filter-pill ${cur === val ? 'active' : ''}" data-folder-val="${escapeHtml(val)}">${escapeHtml(label)}</button>`
   ).join('');
 }
 
+document.addEventListener('click', ev => {
+  const fbtn = ev.target.closest('#recFolderFilter button[data-folder-val]');
+  if (fbtn) setRecFilter('folder', fbtn.dataset.folderVal);
+});
+
 function _completenessPill(r) {
-  const cls = r.completeness === 'complete' ? 'pill-ok' : (r.completeness === 'incomplete' ? 'pill-err' : (r.completeness === 'partial' || r.completeness === 'warning' ? 'pill-warn' : ''));
-  return `<span class="pill mono ${cls}">${escHtml(r.completeness_label || r.duration_str || 'Bereit')}</span>`;
+  const cls = r.completeness === 'complete' ? 'fta' : (r.completeness === 'incomplete' ? 'enc' : (r.completeness === 'partial' || r.completeness === 'warning' ? 'radio' : 'neutral'));
+  return `<span class="tag mono ${cls}">${escapeHtml(r.completeness_label || r.duration_str || 'Bereit')}</span>`;
 }
 
 function _buildRecRowHtml(r, idx) {
   const qs = getRecQuery(r);
   const enc = encodeURIComponent(r.filename);
-  const badge = r.is_mp4 ? '<span class="pill pill-ok">MP4</span>' : '<span class="pill">TS</span>';
-  const locPill = r.location === 'usb' ? '<span class="pill pill-usb">USB-Stick</span>' : '<span class="pill">Intern</span>';
-  const folderPill = r.folder ? `<span class="pill">${escHtml(r.folder)}</span>` : '';
-  const codecTxt = r.video_codec ? `<span class="pill mono">${escHtml(r.video_codec)}${r.resolution ? ' ' + escHtml(r.resolution) : ''}</span>` : '';
+  const badge = r.is_mp4 ? '<span class="tag fta">MP4</span>' : '<span class="tag neutral">TS</span>';
+  const locTag = r.location === 'usb' ? '<span class="tag tv">USB-Stick</span>' : '<span class="tag neutral">Intern</span>';
+  const folderTag = r.folder ? `<span class="tag radio">${escapeHtml(r.folder)}</span>` : '';
+  const codecTxt = r.video_codec ? `<span class="tag neutral mono">${escapeHtml(r.video_codec)}${r.resolution ? ' ' + escapeHtml(r.resolution) : ''}</span>` : '';
   const playUrl = `/?play_rec=${enc}${r.location ? '&loc=' + encodeURIComponent(r.location) : ''}${r.folder ? '&folder=' + encodeURIComponent(r.folder) : ''}`;
   const thumb = `<div class="rec-thumb-wrap"><img class="rec-thumb" loading="lazy" src="/api/recordings/thumb/${enc}${qs}" alt="" onerror="this.style.display='none'"></div>`;
-  const actions = `<a class="btn btn-primary btn-xs" href="${playUrl}">Abspielen</a>
-    <button class="btn btn-xs" data-act="move" data-rec-idx="${idx}">Verschieben</button>
-    ${r.is_mp4 ? '' : `<button class="btn btn-xs" data-act="mp4" data-rec-idx="${idx}">MP4</button>`}
-    <button class="btn btn-xs" data-act="trim" data-rec-idx="${idx}">Schnitt</button>
-    ${r.is_mp4 ? '' : `<button class="btn btn-xs" data-act="decrypt" data-rec-idx="${idx}">Entschl.</button>`}
-    <button class="btn btn-xs" data-act="nas" data-rec-idx="${idx}">NAS</button>
-    <a class="btn btn-xs" href="/api/recordings/${enc}${qs}" download>Download</a>
-    <button class="btn btn-danger btn-xs" data-act="del" data-rec-idx="${idx}">Löschen</button>`;
+  const actions = `<a class="btn-link" href="${playUrl}"><span class="btn-like primary sm">Abspielen</span></a>
+    <button type="button" class="secondary sm" data-act="move" data-rec-idx="${idx}">Verschieben</button>
+    ${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="mp4" data-rec-idx="${idx}">MP4</button>`}
+    <button type="button" class="secondary sm" data-act="trim" data-rec-idx="${idx}">Schnitt</button>
+    ${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="decrypt" data-rec-idx="${idx}">Entschl.</button>`}
+    <button type="button" class="secondary sm" data-act="nas" data-rec-idx="${idx}">NAS</button>
+    <a class="btn-link" href="/api/recordings/${enc}${qs}" download><span class="btn-like secondary sm">Download</span></a>
+    <button type="button" class="danger sm" data-act="del" data-rec-idx="${idx}">Löschen</button>`;
   return `<div class="item-row" draggable="true" data-rec-idx="${idx}">${thumb}<div class="item-info">
-    <div class="rec-card-head"><span class="rec-drag-handle" title="Ziehen zum Verschieben">&#8942;&#8942;</span>${badge}${locPill}${folderPill}<span class="item-title">${escHtml(r.filename)}</span></div>
-    <div class="item-sub"><span class="mono">${r.size_mb} MB</span><span>${escHtml(r.created)}</span>${_completenessPill(r)}${codecTxt}${r.has_nfo ? '<span class="pill">NFO</span>' : ''}</div>
+    <div class="rec-card-head"><span class="rec-drag-handle" title="Ziehen zum Verschieben">&#8942;&#8942;</span>${badge}${locTag}${folderTag}<span class="item-title">${escapeHtml(r.filename)}</span></div>
+    <div class="item-sub"><span class="mono">${r.size_mb} MB</span><span>${escapeHtml(r.created)}</span>${_completenessPill(r)}${codecTxt}${r.has_nfo ? '<span class="tag neutral">NFO</span>' : ''}</div>
   </div><div class="rec-actions">${actions}</div></div>`;
 }
 
@@ -97,8 +104,8 @@ async function trimRecordingPrompt(idx) {
     body: JSON.stringify({ filename: r.filename, rel_path: r.rel_path, location: r.location, folder: r.folder, start_sec: parseFloat(start) || 0, end_sec: end ? parseFloat(end) : 0, replace }),
   });
   const data = await res.json();
-  showToast(data.message || 'Fertig');
-  loadRecordings();
+  showToast(data.message || 'Fertig', data.success ? 'success' : 'error');
+  loadRecordings(false);
 }
 
 async function exportRecordingToNas(idx) {

@@ -6,16 +6,22 @@ let searchDebounceTimer = null;
 
 async function loadChannels() {
   try {
+    const _apply = data => {
+      currentChannels = data.channels || [];
+      _setTextCached('tabCountChannels', String(currentChannels.length));
+      updateFilterCounts();
+      renderChannels();
+    };
+    const cached = window.swrCacheGet?.('channels');
+    if (cached?.channels) _apply(cached);
     const res = await fetch('/api/channels');
     if (!res.ok) return;
     const data = await res.json();
-    currentChannels = data.channels || [];
-    _setTextCached('tabCountChannels', String(currentChannels.length));
-    updateFilterCounts();
-    renderChannels();
+    window.swrCacheSet?.('channels', data);
+    _apply(data);
     if (typeof activeProgIdx === 'number' && activeProgIdx > 0 && typeof _syncPlayerNowPlaying === 'function') {
       const activeCh = currentChannels.find(c => c.prog_idx === activeProgIdx);
-      if (activeCh && activeCh.current_show) _syncPlayerNowPlaying(activeCh);
+      if (activeCh?.current_show) _syncPlayerNowPlaying(activeCh);
     }
     const playProg = parseInt(new URLSearchParams(window.location.search).get('play_prog') || '', 10);
     if (!isNaN(playProg) && playProg > 0 && typeof playChannel === 'function' && !window._wisiPlayProgHandled) {
@@ -23,9 +29,7 @@ async function loadChannels() {
       const target = currentChannels.find(c => c.prog_idx === playProg);
       if (target) playChannel(target.prog_idx, target.name, target.fta);
     }
-  } catch (e) {
-    console.error(e);
-  }
+  } catch (e) { console.error(e); }
 }
 
 function updateFilterCounts() {

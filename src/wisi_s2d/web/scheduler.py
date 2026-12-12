@@ -387,7 +387,7 @@ class RecordingScheduler:
                 return int(t.duration_minutes or 0)
         return 0
 
-    def list_recordings(self, probe: bool = True) -> list[dict[str, Any]]:
+    def list_recordings(self, probe: bool = True, non_blocking: bool = False) -> list[dict[str, Any]]:
         from .storage import get_storage_roots, list_folders_in_root, probe_recording_metadata
 
         RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -413,7 +413,9 @@ class RecordingScheduler:
                         continue
                     rel_path = f"{folder}/{p.name}" if folder else p.name
                     expected_min = self._expected_minutes_for(p.name)
-                    meta = probe_recording_metadata(p, expected_minutes=expected_min, run_ffmpeg=probe)
+                    meta = probe_recording_metadata(
+                        p, expected_minutes=expected_min, run_ffmpeg=probe, non_blocking=non_blocking
+                    )
                     is_active = bool(active_rec is not None and p.resolve() == active_rec)
                     files.append({
                         "filename": p.name,
