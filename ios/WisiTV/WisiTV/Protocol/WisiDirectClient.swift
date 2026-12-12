@@ -659,9 +659,10 @@ final class WisiDirectClient: @unchecked Sendable {
         var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         let pr = Darwin.poll(&pfd, 1, timeoutMs)
         guard pr > 0 else { return nil }
+        let maxLen = buffer.count
         let n = buffer.withUnsafeMutableBytes { ptr -> Int in
             guard let base = ptr.baseAddress else { return -1 }
-            return Darwin.recvfrom(fd, base, buffer.count, 0, nil, nil)
+            return Darwin.recvfrom(fd, base, maxLen, 0, nil, nil)
         }
         guard n > 0 else { return nil }
         return Data(buffer.prefix(n))
