@@ -179,17 +179,34 @@ fi
 echo "=== [2/5] Synchronisiere Code sauber nach $TARGET_DIR ==="
 mkdir -p "$TARGET_DIR"
 BAK_TMP="$(mktemp -d)"
-if [ -f "$TARGET_DIR/recordings/timers.json" ]; then cp -a "$TARGET_DIR/recordings/timers.json" "$BAK_TMP/timers.json"; fi
-if [ -f "$TARGET_DIR/epg.json" ]; then cp -a "$TARGET_DIR/epg.json" "$BAK_TMP/epg.json"; fi
+for rfile in "recordings/timers.json" "recordings/settings.json" "recordings/auto_timers.json" "recordings/favorites.json" "epg.json"; do
+    if [ -f "$TARGET_DIR/$rfile" ]; then
+        mkdir -p "$BAK_TMP/$(dirname "$rfile")"
+        cp -a "$TARGET_DIR/$rfile" "$BAK_TMP/$rfile"
+    fi
+done
 # Alte Code-Ordner gezielt ersetzen, damit keine veralteten Dateien (z. B. altes player.js) übrig bleiben
 rm -rf "$TARGET_DIR/src" "$TARGET_DIR/setup" "$TARGET_DIR/scripts" "$TARGET_DIR/tests" "$TARGET_DIR/research" "$TARGET_DIR/ios" "$TARGET_DIR/.github"
 cp -a "$REPO_SRC/." "$TARGET_DIR/"
-if [ -f "$BAK_TMP/timers.json" ]; then mkdir -p "$TARGET_DIR/recordings"; cp -a "$BAK_TMP/timers.json" "$TARGET_DIR/recordings/timers.json"; fi
-if [ -f "$BAK_TMP/epg.json" ]; then cp -a "$BAK_TMP/epg.json" "$TARGET_DIR/epg.json"; fi
+for rfile in "recordings/timers.json" "recordings/settings.json" "recordings/auto_timers.json" "recordings/favorites.json" "epg.json"; do
+    if [ -f "$BAK_TMP/$rfile" ]; then
+        mkdir -p "$TARGET_DIR/$(dirname "$rfile")"
+        cp -a "$BAK_TMP/$rfile" "$TARGET_DIR/$rfile"
+    fi
+done
 rm -rf "$BAK_TMP"
 cd "$TARGET_DIR"
 sed -i 's/\r$//' *.sh setup/*.sh setup/lib/*.sh scripts/*.sh 2>/dev/null || true
 chmod +x update.sh setup.sh setup/main.sh setup/lib/*.sh scripts/*.sh 2>/dev/null || true
+if [ -d "$TARGET_DIR/.git" ] && [ -f "$TARGET_DIR/.wisi_build_info.json" ]; then
+    BUILD_SHA="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sha",""))' "$TARGET_DIR/.wisi_build_info.json" 2>/dev/null || true)"
+    if [ -n "$BUILD_SHA" ]; then
+        timeout 6 git -C "$TARGET_DIR" fetch --quiet origin main >/dev/null 2>&1 || true
+        if git -C "$TARGET_DIR" cat-file -e "${BUILD_SHA}^{commit}" 2>/dev/null; then
+            git -C "$TARGET_DIR" reset --mixed "$BUILD_SHA" >/dev/null 2>&1 || true
+        fi
+    fi
+fi
 
 echo "=== [3/5] Richte Python .venv offline über Wheels ein ==="
 if [ ! -x "$TARGET_DIR/.venv/bin/python" ]; then

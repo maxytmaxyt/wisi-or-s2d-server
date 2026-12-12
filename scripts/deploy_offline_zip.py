@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+import json
 from pathlib import Path
 import shlex
 import shutil
@@ -82,6 +83,23 @@ def collect_repo_files(repo_root: Path) -> list[tuple[str, Path]]:
     return items
 
 
+def _read_git_build_info(repo_root: Path) -> dict[str, str]:
+    if not (repo_root / ".git").exists() or not shutil.which("git"):
+        return {}
+    try:
+        full_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=repo_root, text=True, stderr=subprocess.DEVNULL, timeout=5
+        ).strip()
+        short_sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=repo_root, text=True, stderr=subprocess.DEVNULL, timeout=5
+        ).strip()
+        if full_sha:
+            return {"sha": full_sha, "short": short_sha or full_sha[:7], "branch": "main"}
+    except Exception:
+        pass
+    return {}
+
+
 def build_offline_zip(
     repo_root: Path,
     zip_path: Path,
@@ -133,6 +151,10 @@ def build_offline_zip(
                     zout.writestr(zinfo, data)
                 else:
                     zout.write(src_path, arcname=arc_name, compress_type=zipfile.ZIP_DEFLATED)
+
+            build_info = _read_git_build_info(repo_root)
+            if build_info:
+                zout.writestr("repo/.wisi_build_info.json", json.dumps(build_info, indent=2) + "\n")
 
         with zipfile.ZipFile(tmp_zip, "r") as zchk:
             bad = zchk.testzip()

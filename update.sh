@@ -99,13 +99,8 @@ fi
 
 u_step "2/5" "Sichere Zustand & spiele Code ein"
 backup_runtime_state "$REPO_DIR" "$BACKUP_DIR"
-if ! git -C "$REPO_DIR" diff --quiet || ! git -C "$REPO_DIR" diff --cached --quiet; then
-    u_warn "Lokale Änderungen an getrackten Dateien – sichere per git stash"
-    git -C "$REPO_DIR" stash push -m "wisi-update-$(date +%s)" >/dev/null
-    STASHED_DIRTY=1
-fi
+sync_repo_cleanly "$REPO_DIR" "$BRANCH"
 UPDATE_COMMITTED=1
-git -C "$REPO_DIR" pull --ff-only origin "$BRANCH" >/dev/null
 restore_runtime_state "$REPO_DIR" "$BACKUP_DIR"
 sync_dependencies_if_needed "$REPO_DIR" "$PY_BIN" "$OLD_SHA" "$NEW_SHA"
 

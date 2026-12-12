@@ -67,6 +67,7 @@
       <h3>Server Self-Update (Git) &amp; Diagnose</h3>
       <p class="card-subtitle">Prüft GitHub auf neue Commits, startet <code>update.sh</code> sicher im Hintergrund oder lädt ein Support-ZIP herunter.</p>
       <div id="updateStatusBox" class="item-row-sub">Klicke auf „Nach Updates suchen“.</div>
+      <pre id="updateLogBox" class="item-row-sub is-hidden" style="max-height:130px;overflow:auto;white-space:pre-wrap;font-size:11px;margin-top:8px;"></pre>
       <div class="sys-btn-row">
         <button type="button" class="secondary sm" onclick="checkForUpdates()">Nach Updates suchen</button>
         <button type="button" class="primary sm" id="btnRunUpdate" onclick="triggerSelfUpdate()">Update starten</button>

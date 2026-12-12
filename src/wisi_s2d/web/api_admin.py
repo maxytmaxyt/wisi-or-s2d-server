@@ -5,10 +5,12 @@ api_admin.py – Erweiterte REST-Endpunkte für EPG-Details, Auto-Timer, SAT>IP,
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -39,6 +41,28 @@ from .telemetry import render_prometheus_metrics
 from .zip_update import apply_offline_zip, schedule_service_restart
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+_UPDATE_LOG_PATH = Path(tempfile.gettempdir()) / "wisi_update.log"
+
+
+def _read_build_info() -> dict[str, str]:
+    info_path = _REPO_ROOT / ".wisi_build_info.json"
+    if not info_path.is_file():
+        return {}
+    try:
+        raw = json.loads(info_path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def _read_update_log_tail(max_lines: int = 20) -> str:
+    if not _UPDATE_LOG_PATH.is_file():
+        return ""
+    try:
+        lines = _UPDATE_LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(lines[-max_lines:])
+    except OSError:
+        return ""
 
 
 async def api_epg_detail(request: Request) -> JSONResponse:
@@ -174,29 +198,67 @@ async def api_satip_desc_xml(request: Request) -> Response:
 
 
 def _check_git_update_sync() -> dict[str, object]:
+    build_info = _read_build_info()
+    build_sha = str(build_info.get("sha") or "").strip()
+    build_short = str(build_info.get("short") or "").strip()
     if not shutil.which("git") or not (_REPO_ROOT / ".git").exists():
+        if build_short:
+            return {"available": False, "behind": 0, "local": build_short, "remote": "", "message": f"Offline-Stand ({build_short})"}
         return {"available": False, "behind": 0, "local": "", "remote": "", "message": "Kein Git-Repository gefunden"}
     try:
         local = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=_REPO_ROOT, text=True, timeout=5).strip()
+        local_full = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=_REPO_ROOT, text=True, timeout=5).strip()
         subprocess.run(["git", "fetch", "--quiet", "origin"], cwd=_REPO_ROOT, capture_output=True, timeout=10, check=False)
         upstream = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd=_REPO_ROOT, text=True, timeout=5).strip()
         remote = subprocess.check_output(["git", "rev-parse", "--short", upstream], cwd=_REPO_ROOT, text=True, timeout=5).strip()
-        behind_str = subprocess.check_output(["git", "rev-list", "--count", f"HEAD..{upstream}"], cwd=_REPO_ROOT, text=True, timeout=5).strip()
+        remote_full = subprocess.check_output(["git", "rev-parse", upstream], cwd=_REPO_ROOT, text=True, timeout=5).strip()
+
+        base_ref = "HEAD"
+        display_local = local
+        if build_sha and build_sha != local_full:
+            if build_sha == remote_full:
+                return {
+                    "available": False,
+                    "behind": 0,
+                    "local": build_short or build_sha[:7],
+                    "remote": remote,
+                    "message": f"Aktuell ({build_short or build_sha[:7]})",
+                }
+            chk = subprocess.run(["git", "cat-file", "-e", f"{build_sha}^{{commit}}"], cwd=_REPO_ROOT, capture_output=True, timeout=4, check=False)
+            if chk.returncode == 0:
+                base_ref = build_sha
+                display_local = build_short or build_sha[:7]
+
+        behind_str = subprocess.check_output(["git", "rev-list", "--count", f"{base_ref}..{upstream}"], cwd=_REPO_ROOT, text=True, timeout=5).strip()
         behind = int(behind_str or "0")
         return {
             "available": behind > 0,
             "behind": behind,
-            "local": local,
+            "local": display_local,
             "remote": remote,
-            "message": f"{behind} neue Commits verfügbar ({local} → {remote})" if behind > 0 else f"Aktuell ({local})",
+            "message": f"{behind} neue Commits verfügbar ({display_local} → {remote})" if behind > 0 else f"Aktuell ({display_local})",
         }
     except Exception as exc:
-        return {"available": False, "behind": 0, "local": "", "remote": "", "message": f"Update-Prüfung nicht möglich: {exc}"}
+        return {"available": False, "behind": 0, "local": build_short, "remote": "", "message": f"Update-Prüfung nicht möglich: {exc}"}
 
 
 async def api_update_check(request: Request) -> JSONResponse:
     res = await asyncio.to_thread(_check_git_update_sync)
-    return JSONResponse({"success": True, **res})
+    log_tail = await asyncio.to_thread(_read_update_log_tail, 15)
+    return JSONResponse({"success": True, **res, "log": log_tail})
+
+
+async def api_update_status(request: Request) -> JSONResponse:
+    res = await asyncio.to_thread(_check_git_update_sync)
+    log_tail = await asyncio.to_thread(_read_update_log_tail, 25)
+    running = False
+    if os.name != "nt" and shutil.which("systemctl"):
+        try:
+            chk = subprocess.run(["systemctl", "is-active", "--quiet", "wisi-self-update.service"], timeout=2.0, check=False)
+            running = chk.returncode == 0
+        except Exception:
+            running = False
+    return JSONResponse({"success": True, "running": running, "log": log_tail, "update": res})
 
 
 async def api_update_run(request: Request) -> JSONResponse:
@@ -211,13 +273,47 @@ async def api_update_run(request: Request) -> JSONResponse:
     bash = shutil.which("bash")
     if not bash:
         return JSONResponse({"success": False, "message": "bash ist auf diesem System nicht verfügbar"}, status_code=400)
-    subprocess.Popen(
-        [bash, str(update_sh), "--yes"],
-        cwd=_REPO_ROOT,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+
+    try:
+        _UPDATE_LOG_PATH.write_text("=== Starte Git Self-Update (update.sh) ===\n", encoding="utf-8")
+    except OSError:
+        pass
+
+    systemd_run = shutil.which("systemd-run")
+    geteuid = getattr(os, "geteuid", None)
+    is_root = callable(geteuid) and geteuid() == 0
+    if os.name != "nt" and systemd_run and is_root:
+        subprocess.run(["systemctl", "reset-failed", "wisi-self-update.service"], capture_output=True, timeout=2.0, check=False)
+        subprocess.Popen(
+            [
+                systemd_run,
+                "--quiet",
+                "--collect",
+                "--unit=wisi-self-update",
+                bash,
+                "-c",
+                'exec bash "$1" --yes --no-color > "$2" 2>&1',
+                "_",
+                str(update_sh),
+                str(_UPDATE_LOG_PATH),
+            ],
+            cwd=_REPO_ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    else:
+        log_fh = open(_UPDATE_LOG_PATH, "ab")  # noqa: SIM115
+        try:
+            subprocess.Popen(
+                [bash, str(update_sh), "--yes", "--no-color"],
+                cwd=_REPO_ROOT,
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        finally:
+            log_fh.close()
     return JSONResponse({"success": True, "message": "Self-Update (update.sh) im Hintergrund gestartet"})
 
 

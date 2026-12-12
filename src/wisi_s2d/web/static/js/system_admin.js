@@ -39,11 +39,13 @@ async function disconnectProxyClient() {
 
 async function checkForUpdates() {
   const box = document.getElementById('updateStatusBox');
+  const logBox = document.getElementById('updateLogBox');
   if (box) box.textContent = 'Prüfe Git-Repository…';
   try {
     const res = await fetch('/api/update/check');
     const data = await res.json();
     if (box) box.textContent = data.message || 'Unbekannt';
+    if (logBox && data.log) { logBox.textContent = data.log; logBox.classList.remove('is-hidden'); }
   } catch (err) {
     if (box) box.textContent = 'Prüfung fehlgeschlagen: ' + err;
   }
@@ -51,10 +53,24 @@ async function checkForUpdates() {
 
 async function triggerSelfUpdate() {
   if (!confirm('Server-Update über update.sh starten? Bei laufenden Aufnahmen wird automatisch blockiert.')) return;
+  const box = document.getElementById('updateStatusBox');
+  const logBox = document.getElementById('updateLogBox');
   try {
     const res = await fetch('/api/update/run', { method: 'POST' });
     const data = await res.json();
     showToast(data.message, data.success ? 'success' : 'error');
+    if (data.success) {
+      if (box) box.textContent = 'Update läuft im Hintergrund (Tests & Neustart)…';
+      for (let i = 0; i < 20; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+          const sr = await fetch('/api/update/status');
+          const sd = await sr.json();
+          if (logBox && sd.log) { logBox.textContent = sd.log; logBox.classList.remove('is-hidden'); }
+          if (sd.update && !sd.update.available && sd.update.local) { window.location.reload(); return; }
+        } catch (e) { if (box) box.textContent = 'Server startet neu – lade Seite neu…'; }
+      }
+    }
   } catch (err) { showToast('Update-Fehler: ' + err, 'error'); }
 }
 

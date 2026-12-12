@@ -8,6 +8,7 @@ korrigiert Zeilenenden/Rechte und startet wisi-server.service sauber neu.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from pathlib import Path, PurePosixPath
@@ -23,7 +24,23 @@ from typing import Any
 log = logging.getLogger("wisi.ui.zip_update")
 
 _CODE_DIRS = ("src", "setup", "scripts", "tests", "research", "ios")
-_ROOT_FILES = ("update.sh", "setup.sh", "pyproject.toml", "README.md", "ROADMAP.md", "start_ui.py")
+_ROOT_FILES = ("update.sh", "setup.sh", "pyproject.toml", "README.md", "ROADMAP.md", "start_ui.py", ".wisi_build_info.json")
+
+
+def _sync_git_head_if_present(target_dir: Path) -> None:
+    info_file = target_dir / ".wisi_build_info.json"
+    if not (target_dir / ".git").exists() or not info_file.is_file() or not shutil.which("git"):
+        return
+    try:
+        sha = str(json.loads(info_file.read_text(encoding="utf-8")).get("sha") or "").strip()
+        if not sha:
+            return
+        subprocess.run(["git", "-C", str(target_dir), "fetch", "--quiet", "origin", "main"], capture_output=True, timeout=6.0, check=False)
+        chk = subprocess.run(["git", "-C", str(target_dir), "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True, timeout=4.0, check=False)
+        if chk.returncode == 0:
+            subprocess.run(["git", "-C", str(target_dir), "reset", "--mixed", sha], capture_output=True, timeout=6.0, check=False)
+    except Exception:
+        pass
 
 
 def _is_safe_member(name: str) -> bool:
@@ -151,6 +168,7 @@ def apply_offline_zip(zip_path: Path, target_dir: Path) -> dict[str, Any]:
                 updated_files += 1
 
         _normalize_shell_scripts(target_dir)
+        _sync_git_head_if_present(target_dir)
 
         wheels_installed = False
         wheels_dir = stage_dir / "wheels"

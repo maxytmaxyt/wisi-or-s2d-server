@@ -1434,6 +1434,51 @@ class RoadmapFeatureTests(unittest.TestCase):
             finally:
                 manager.settings_mgr.update({"recording_dir": orig_rec_dir})
 
+    def test_update_status_and_build_info_sync(self) -> None:
+        from wisi_s2d.web import api_admin
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_repo = Path(tmp)
+            (fake_repo / ".git").mkdir()
+            sha_same = "3bcbf8b000000000000000000000000000000001"
+            (fake_repo / ".wisi_build_info.json").write_text(
+                json.dumps({"sha": sha_same, "short": "3bcbf8b", "branch": "main"}),
+                encoding="utf-8",
+            )
+            fake_log = fake_repo / "wisi_update.log"
+            fake_log.write_text("Schritt 1\nUpdate fertig\n", encoding="utf-8")
+
+            def _fake_co(cmd: list[str], **_kw: object) -> str:
+                if "rev-parse" in cmd and "--short" in cmd and "HEAD" in cmd:
+                    return "4f141d4"
+                if "rev-parse" in cmd and "HEAD" in cmd:
+                    return "4f141d4000000000000000000000000000000000"
+                if "@{u}" in cmd:
+                    return "origin/main"
+                if "rev-parse" in cmd and "--short" in cmd:
+                    return "3bcbf8b"
+                if "rev-parse" in cmd:
+                    return sha_same
+                return "0"
+
+            with (
+                patch.object(api_admin, "_REPO_ROOT", fake_repo),
+                patch.object(api_admin, "_UPDATE_LOG_PATH", fake_log),
+                patch.object(api_admin.subprocess, "check_output", side_effect=_fake_co),
+                patch.object(api_admin.subprocess, "run", return_value=type("R", (), {"returncode": 0})()),
+            ):
+                chk = api_admin._check_git_update_sync()
+                self.assertFalse(chk["available"])
+                self.assertEqual(chk["behind"], 0)
+                self.assertEqual(chk["local"], "3bcbf8b")
+
+                st_code, _, raw_st = _http_call("GET", "/api/update/status")
+                self.assertEqual(st_code, 200)
+                st_json = json.loads(raw_st.decode())
+                self.assertTrue(st_json["success"])
+                self.assertIn("Update fertig", st_json["log"])
+                self.assertFalse(st_json["update"]["available"])
+
 
 if __name__ == "__main__":
     unittest.main()

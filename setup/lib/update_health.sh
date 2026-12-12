@@ -6,24 +6,32 @@
 backup_runtime_state() {
     local repo="$1" backup_dir="$2" f
     mkdir -p "$backup_dir"
-    for f in "epg.json" "recordings/timers.json" "recordings/favorites.json"; do
+    for f in "epg.json" "recordings/timers.json" "recordings/favorites.json" "recordings/settings.json" "recordings/auto_timers.json"; do
         if [ -f "$repo/$f" ]; then
             mkdir -p "$backup_dir/$(dirname "$f")"
             cp -a "$repo/$f" "$backup_dir/$f"
         fi
     done
-    u_ok "Laufzeit-Zustand gesichert (epg/timers/favorites)"
+    if [ -d "$repo/recordings/certs" ]; then
+        mkdir -p "$backup_dir/recordings"
+        cp -a "$repo/recordings/certs" "$backup_dir/recordings/"
+    fi
+    u_ok "Laufzeit-Zustand gesichert (epg/timers/favorites/settings/certs)"
 }
 
 restore_runtime_state() {
     local repo="$1" backup_dir="$2" f
     [ -d "$backup_dir" ] || return 0
-    for f in "epg.json" "recordings/timers.json" "recordings/favorites.json"; do
+    for f in "epg.json" "recordings/timers.json" "recordings/favorites.json" "recordings/settings.json" "recordings/auto_timers.json"; do
         if [ -f "$backup_dir/$f" ]; then
             mkdir -p "$repo/$(dirname "$f")"
             cp -a "$backup_dir/$f" "$repo/$f"
         fi
     done
+    if [ -d "$backup_dir/recordings/certs" ]; then
+        mkdir -p "$repo/recordings"
+        cp -a "$backup_dir/recordings/certs" "$repo/recordings/"
+    fi
 }
 
 rollback_to_commit() {

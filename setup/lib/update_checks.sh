@@ -87,3 +87,21 @@ fetch_and_preview_updates() {
     git -C "$repo" log --oneline --no-decorate -n 8 "$OLD_SHA..$NEW_SHA" | sed 's/^/    • /'
     return 0
 }
+
+sync_repo_cleanly() {
+    local repo="$1" branch="$2" ufile=""
+    while IFS= read -r ufile; do
+        [ -n "$ufile" ] && rm -f "$repo/$ufile"
+    done < <(
+        comm -12 \
+            <(git -C "$repo" ls-files --others --exclude-standard | LC_ALL=C sort -u) \
+            <(git -C "$repo" ls-tree -r --name-only "origin/$branch" | LC_ALL=C sort -u)
+    )
+    if ! git -C "$repo" diff --quiet || ! git -C "$repo" diff --cached --quiet; then
+        u_warn "Synchronisiere lokal überschriebene Dateien vor Git-Pull..."
+        git -C "$repo" checkout -- . >/dev/null
+    fi
+    git -C "$repo" pull --ff-only origin "$branch" >/dev/null
+    rm -f "$repo/.wisi_build_info.json"
+    chmod +x "$repo"/*.sh "$repo"/setup/*.sh "$repo"/setup/lib/*.sh "$repo"/scripts/*.sh 2>/dev/null || true
+}
