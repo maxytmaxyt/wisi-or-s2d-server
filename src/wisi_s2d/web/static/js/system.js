@@ -94,9 +94,11 @@ function setSystemTab(tab) {
   document.querySelectorAll('.sys-subtab[data-sys-nav]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.sysNav === active);
   });
-  document.querySelectorAll('.sys-panel[data-sys-tab]').forEach(panel => {
+  const panels = document.querySelectorAll('.sys-panel[data-sys-tab]');
+  panels.forEach(panel => {
     panel.classList.toggle('is-hidden', active !== 'all' && panel.dataset.sysTab !== active);
   });
+  if (typeof window.retriggerPanelAnim === 'function') window.retriggerPanelAnim(panels);
 }
 
 window.addEventListener('DOMContentLoaded', () => {

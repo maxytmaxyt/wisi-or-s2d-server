@@ -62,7 +62,7 @@ async function refreshChannels() {
 
 function setFilter(filt, el) {
   currentFilter = filt;
-  document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.filter-pill[data-filter]').forEach(p => p.classList.remove('active'));
   el.classList.add('active');
   renderChannels();
 }
@@ -74,7 +74,7 @@ function clearChannelSearch() {
 
 function debouncedRenderChannels() {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(renderChannels, 130);
+  searchDebounceTimer = setTimeout(renderChannels, 120);
 }
 
 async function toggleFavorite(progIdx, btnEl) {
@@ -109,9 +109,9 @@ window.addEventListener('DOMContentLoaded', () => {
         if (!isNaN(progIdx)) toggleFavorite(progIdx, favBtn);
         return;
       }
-      const btn = e.target.closest('button[data-action="play"]');
-      if (!btn) return;
-      const progIdx = parseInt(btn.getAttribute('data-prog-idx'), 10);
+      const row = e.target.closest('tr[data-prog-idx]');
+      if (!row) return;
+      const progIdx = parseInt(row.getAttribute('data-prog-idx'), 10);
       const ch = currentChannels.find(c => c.prog_idx === progIdx);
       if (ch) playChannel(ch.prog_idx, ch.name, ch.fta);
     });

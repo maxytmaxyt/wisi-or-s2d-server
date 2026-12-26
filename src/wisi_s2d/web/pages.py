@@ -26,8 +26,8 @@ def _compute_asset_version() -> str:
 
 
 _ASSET_VERSION = _compute_asset_version()
-_BASE_CSS = ("tokens.css", "header.css", "gauges.css", "buttons.css", "nav.css", "cards.css")
-_BASE_JS = ("core.js", "nav_fast.js", "connection.js", "status_panels.js", "status_poll.js", "pwa_install.js")
+_BASE_CSS = ("tokens.css", "motion.css", "header.css", "gauges.css", "buttons.css", "nav.css", "cards.css")
+_BASE_JS = ("core.js", "ui_ux.js", "nav_fast.js", "connection.js", "status_panels.js", "status_poll.js", "pwa_install.js")
 
 _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "tv": {

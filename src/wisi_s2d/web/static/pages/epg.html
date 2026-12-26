@@ -3,19 +3,35 @@
     <div class="epg-toolbar">
       <div>
         <h3>Programmzeitschrift (EPG)</h3>
-        <p class="card-subtitle">Aktuelle und kommende Sendungen mit 1-Klick-Timerprogrammierung.</p>
+        <p class="card-subtitle">Aktuelle Sendungen, Abendprogramm &amp; Mehrkanal-Zeitleiste mit 1-Klick-Aufnahme.</p>
       </div>
       <div class="epg-toolbar-actions">
         <div class="search-input-wrap">
           <input type="text" id="epgSearch" class="search-input" placeholder="Sendung oder Sender filtern…" aria-label="EPG durchsuchen" oninput="document.getElementById('epgSearchClear').style.display=this.value?'block':'none';debouncedRenderEpg();">
           <button type="button" id="epgSearchClear" class="search-clear-btn" onclick="document.getElementById('epgSearch').value='';this.style.display='none';renderEpg();" aria-label="Suche leeren">&times;</button>
         </div>
-        <button type="button" id="btnEpgCards" class="primary sm" onclick="setEpgView('cards')">Karten</button>
-        <button type="button" id="btnEpgTimeline" class="secondary sm" onclick="setEpgView('timeline')">Zeitleiste</button>
+        <div class="sys-subnav" role="group" aria-label="EPG-Ansicht">
+          <button type="button" id="btnEpgCards" class="sys-subtab active" onclick="setEpgView('cards')">Karten</button>
+          <button type="button" id="btnEpgTimeline" class="sys-subtab" onclick="setEpgView('timeline')">Zeitleiste</button>
+        </div>
         <button type="button" id="btnRefreshEpg" class="primary sm" onclick="refreshEpg()">EPG laden</button>
       </div>
     </div>
+
+    <div class="epg-filter-bar">
+      <div class="filter-pills" role="group" aria-label="Zeit- und Senderfilter">
+        <button type="button" class="filter-pill active" data-epg-filter="all" onclick="setEpgQuickFilter('all', this)">Alle Sender</button>
+        <button type="button" class="filter-pill" data-epg-filter="fav" onclick="setEpgQuickFilter('fav', this)">★ Favoriten</button>
+        <button type="button" class="filter-pill" data-epg-filter="live" onclick="setEpgQuickFilter('live', this)">Jetzt live</button>
+        <button type="button" class="filter-pill" data-epg-filter="prime" onclick="setEpgQuickFilter('prime', this)">Abend (20:15)</button>
+      </div>
+      <span id="epgVisibleMeta" class="tag neutral mono"></span>
+    </div>
+
     <div id="epgTimeline" class="epg-timeline" style="display:none;"></div>
-    <div id="epgGrid" class="epg-grid"><p class="empty-msg">Lade EPG-Daten…</p></div>
+    <div id="epgGrid" class="epg-grid">
+      <div class="epg-card"><div class="skeleton-line" style="width:48%;"></div><div class="skeleton-line" style="width:88%;height:34px;"></div><div class="skeleton-line" style="width:76%;height:34px;"></div></div>
+      <div class="epg-card"><div class="skeleton-line" style="width:55%;"></div><div class="skeleton-line" style="width:82%;height:34px;"></div><div class="skeleton-line" style="width:70%;height:34px;"></div></div>
+    </div>
   </div>
 </section>

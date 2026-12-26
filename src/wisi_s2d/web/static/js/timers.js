@@ -13,7 +13,7 @@ async function loadTimers() {
       return;
     }
     const statusMap = {
-      recording: ['enc', 'Nimmt auf'],
+      recording: ['enc', '● Nimmt auf'],
       completed: ['fta', 'Beendet'],
       failed: ['enc', 'Fehler'],
       expired: ['neutral', 'Abgelaufen'],
@@ -24,9 +24,9 @@ async function loadTimers() {
       const repLabel = repMap[t.repeat] || '';
       return `
         <div class="item-row">
-          <div>
+          <div class="item-info">
             <div class="item-row-title"><span>${escapeHtml(t.title)}</span><span class="tag ${badgeCls}">${badgeText}</span></div>
-            <div class="item-row-sub">${escapeHtml(t.channel_name)} · Start: ${escapeHtml(t.start_str)} · ${escapeHtml(t.duration_minutes)} Min${escapeHtml(repLabel)}</div>
+            <div class="item-row-sub"><span>${escapeHtml(t.channel_name)}</span><span>· Start: ${escapeHtml(t.start_str)}</span><span>· ${escapeHtml(t.duration_minutes)} Min${escapeHtml(repLabel)}</span></div>
           </div>
           <div class="item-row-actions"><button class="danger sm" onclick="deleteTimer('${escapeHtml(t.id)}')">Löschen</button></div>
         </div>`;
@@ -52,6 +52,11 @@ async function populateTimerChannels() {
   const prevVal = sel.value;
   sel.innerHTML = currentChannels.map(c => `<option value="${c.prog_idx}">${escapeHtml(c.name)} (${c.is_radio ? 'Radio' : 'TV'}, ${c.fta ? 'FTA' : 'Pay-TV'})</option>`).join('');
   if (prevVal) sel.value = prevVal;
+
+  const autoSel = document.getElementById('autoTimerChannel');
+  if (autoSel && autoSel.options.length <= 1) {
+    autoSel.innerHTML = '<option value="all">Alle Sender</option>' + currentChannels.map(c => `<option value="${c.prog_idx}">${escapeHtml(c.name)}</option>`).join('');
+  }
 
   const startInp = document.getElementById('timerStartInput');
   if (startInp && !startInp.value) {
@@ -92,9 +97,7 @@ async function createTimer() {
         if (altData.success) loadTimers();
       }
     }
-  } catch (err) {
-    showToast('Timer-Fehler: ' + err, 'error');
-  }
+  } catch (err) { showToast('Timer-Fehler: ' + err, 'error'); }
 }
 
 async function deleteTimer(timerId) {
@@ -104,12 +107,7 @@ async function deleteTimer(timerId) {
     const data = await res.json();
     showToast(data.message, data.success ? 'success' : 'error');
     loadTimers();
-  } catch (err) {
-    showToast('Fehler beim Löschen: ' + err, 'error');
-  }
+  } catch (err) { showToast('Fehler beim Löschen: ' + err, 'error'); }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  loadTimers();
-  populateTimerChannels();
-});
+window.addEventListener('DOMContentLoaded', () => { loadTimers(); populateTimerChannels(); });

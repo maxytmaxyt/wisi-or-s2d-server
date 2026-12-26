@@ -1,5 +1,5 @@
 window.REC_STATE = {
-  list: [], storage: null, filterLoc: 'all', filterFolder: 'all', search: '', moveIdx: -1,
+  list: [], storage: null, filterLoc: 'all', filterFolder: 'all', search: '', moveIdx: -1, trimIdx: -1,
 };
 let _recProbeTimer = null;
 
@@ -8,7 +8,9 @@ function setRecTab(tab) {
   const active = valid.includes(tab) ? tab : 'media';
   try { localStorage.setItem('wisi_rec_tab', active); } catch (e) {}
   document.querySelectorAll('.sys-subtab[data-rec-nav]').forEach(b => b.classList.toggle('active', b.dataset.recNav === active));
-  document.querySelectorAll('.rec-panel[data-rec-tab]').forEach(p => p.classList.toggle('is-hidden', active !== 'all' && p.dataset.recTab !== active));
+  const panels = document.querySelectorAll('.rec-panel[data-rec-tab]');
+  panels.forEach(p => p.classList.toggle('is-hidden', active !== 'all' && p.dataset.recTab !== active));
+  if (typeof window.retriggerPanelAnim === 'function') window.retriggerPanelAnim(panels);
   if ((active === 'storage' || active === 'all') && typeof loadStoragePanel === 'function') loadStoragePanel();
 }
 

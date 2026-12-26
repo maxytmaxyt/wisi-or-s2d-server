@@ -508,18 +508,26 @@ struct LiveTVView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(ChannelFilter.allCases) { filter in
+                    let selected = appState.channelFilter == filter
                     Button {
-                        appState.channelFilter = filter
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            appState.channelFilter = filter
+                        }
                     } label: {
                         Text(filter.rawValue)
                             .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, 13)
                             .padding(.vertical, 6)
                             .background(
-                                appState.channelFilter == filter ? Color.accentColor : Color(.secondarySystemGroupedBackground),
+                                selected ? Color.accentColor : Color(.secondarySystemGroupedBackground),
                                 in: Capsule()
                             )
-                            .foregroundColor(appState.channelFilter == filter ? .white : .primary)
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.primary.opacity(selected ? 0 : 0.08), lineWidth: 1)
+                            )
+                            .foregroundColor(selected ? .white : .primary)
+                            .scaleEffect(selected ? 1.02 : 1.0)
                     }
                     .buttonStyle(.plain)
                 }
@@ -550,9 +558,10 @@ struct LiveTVView: View {
             .frame(maxWidth: .infinity)
         } else {
             List(appState.filteredChannels) { channel in
+                let active = appState.activeProgIdx == channel.progIdx
                 ChannelRowView(
                     channel: channel,
-                    isActive: appState.activeProgIdx == channel.progIdx,
+                    isActive: active,
                     onPlay: {
                         Task { await appState.playChannel(channel) }
                     },
@@ -561,8 +570,10 @@ struct LiveTVView: View {
                     }
                 )
                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                .listRowBackground(active ? Color.accentColor.opacity(0.11) : Color.clear)
             }
             .listStyle(.plain)
+            .animation(.easeInOut(duration: 0.18), value: appState.activeProgIdx)
             .refreshable {
                 await appState.loadChannels(forceRefreshFromDongle: true)
             }
@@ -581,6 +592,8 @@ private struct ChannelRowView: View {
             Button(action: onToggleFav) {
                 Image(systemName: channel.isFavorite ? "star.fill" : "star")
                     .foregroundColor(channel.isFavorite ? .yellow : .secondary)
+                    .scaleEffect(channel.isFavorite ? 1.08 : 1.0)
+                    .animation(.spring(response: 0.26, dampingFraction: 0.65), value: channel.isFavorite)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
@@ -589,7 +602,7 @@ private struct ChannelRowView: View {
                 HStack(spacing: 10) {
                     Text(channel.lcn > 0 ? "\(channel.lcn)" : "–")
                         .font(.caption.monospacedDigit().weight(.bold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(isActive ? .accentColor : .secondary)
                         .frame(width: 30, alignment: .trailing)
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -601,9 +614,10 @@ private struct ChannelRowView: View {
                             if channel.isRadio {
                                 Text("RADIO")
                                     .font(.system(size: 9, weight: .bold))
-                                    .padding(.horizontal, 5)
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color.purple.opacity(0.25), in: Capsule())
+                                    .background(Color.orange.opacity(0.2), in: Capsule())
+                                    .foregroundColor(.orange)
                             }
                             if !channel.fta {
                                 Image(systemName: "lock.fill")
@@ -630,7 +644,7 @@ private struct ChannelRowView: View {
 
                     Spacer()
 
-                    Image(systemName: isActive ? "waveform.circle.fill" : "play.circle")
+                    Image(systemName: isActive ? "waveform.circle.fill" : "play.circle.fill")
                         .font(.title3)
                         .foregroundColor(isActive ? .green : .accentColor)
                 }

@@ -44,11 +44,11 @@ struct ContentView: View {
                 ToastOverlayView(toast: toast)
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96)))
                     .zIndex(99)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: appState.toast)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: appState.toast)
         .onAppear {
             appState.startPolling()
         }

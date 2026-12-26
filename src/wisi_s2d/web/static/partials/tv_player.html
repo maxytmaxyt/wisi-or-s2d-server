@@ -3,13 +3,19 @@
     <video id="videoElement" controls playsinline webkit-playsinline x-webkit-airplay="allow" preload="none" data-mpegts-src="/static/mpegts.min.js"></video>
     <div id="videoStandby" class="video-standby">
       <div class="video-standby-icon" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <rect x="2" y="7" width="20" height="15" rx="2" ry="2"/>
           <polyline points="17 2 12 7 7 2"/>
         </svg>
       </div>
-      <strong>Bereit für Live-TV oder Aufnahmen</strong>
-      <span>Wähle rechts einen Sender aus oder starte eine gespeicherte Aufnahme.</span>
+      <strong>Bereit für Live-TV &amp; Mediathek</strong>
+      <span>Klicke rechts auf eine Senderzeile oder starte eine gespeicherte Aufnahme.</span>
+      <div class="standby-shortcuts" aria-hidden="true">
+        <span class="standby-shortcut">↑/↓ Zappen</span>
+        <span class="standby-shortcut">Leertaste Pause</span>
+        <span class="standby-shortcut">F Vollbild</span>
+        <span class="standby-shortcut">/ Suche</span>
+      </div>
     </div>
   </div>
 
@@ -71,24 +77,26 @@
     </div>
 
     <div class="player-bar-row">
-      <div class="player-actions">
+      <div class="player-cluster">
         <button type="button" class="secondary sm" onclick="zapChannel(-1)" title="Vorheriger Sender (↑)">◀ Zurück</button>
         <button type="button" class="secondary sm" onclick="zapChannel(1)" title="Nächster Sender (↓)">Vor ▶</button>
         <button type="button" class="secondary sm" onclick="stopStream()">Stopp</button>
-        <button type="button" id="btnRecPlayer" class="secondary sm" onclick="toggleRecording()">Aufnahme</button>
+        <button type="button" id="btnRecPlayer" class="secondary sm" onclick="toggleRecording()">● Aufnahme</button>
+      </div>
+      <div class="player-cluster">
         <button type="button" class="secondary sm" onclick="toggleFullscreen()" title="Vollbild (F)">Vollbild</button>
         <button type="button" class="secondary sm" onclick="togglePip()" title="Bild-in-Bild">PiP</button>
+        <details class="tv-more-menu">
+          <summary class="btn-like secondary sm">Teilen &#9662;</summary>
+          <div class="tv-more-pop up">
+            <button type="button" class="secondary sm" onclick="openQrHandover(); this.closest('details').open=false;">Handy (QR-Clip)</button>
+            <button type="button" class="secondary sm" onclick="openInVlc(); this.closest('details').open=false;">In VLC öffnen</button>
+            <button type="button" class="secondary sm" onclick="copyStreamUrl(); this.closest('details').open=false;">Stream-URL kopieren</button>
+            <button type="button" id="btnAirplay" class="secondary sm" style="display:none;" onclick="showAirplayPicker(); this.closest('details').open=false;">AirPlay</button>
+          </div>
+        </details>
       </div>
-      <details class="tv-more-menu">
-        <summary class="btn-like secondary sm">Teilen &#9662;</summary>
-        <div class="tv-more-pop up">
-          <button type="button" class="secondary sm" onclick="openQrHandover(); this.closest('details').open=false;">Handy (QR)</button>
-          <button type="button" class="secondary sm" onclick="openInVlc(); this.closest('details').open=false;">In VLC öffnen</button>
-          <button type="button" class="secondary sm" onclick="copyStreamUrl(); this.closest('details').open=false;">URL kopieren</button>
-          <button type="button" id="btnAirplay" class="secondary sm" style="display:none;" onclick="showAirplayPicker(); this.closest('details').open=false;">AirPlay</button>
-        </div>
-      </details>
     </div>
-    <div id="qrHandoverBox" class="qr-handover-box"></div>
+    <div id="qrHandoverBox" class="qr-handover-box" style="display:none;"></div>
   </div>
 </div>

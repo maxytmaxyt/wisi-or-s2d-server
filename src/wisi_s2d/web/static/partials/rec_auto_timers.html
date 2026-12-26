@@ -3,16 +3,18 @@
     <div class="card-header-row" style="flex-wrap:wrap;">
       <div>
         <h3>Auto-Timer (Serien &amp; Stichwörter)</h3>
-        <p class="card-subtitle">Programmiert passende EPG-Sendungen automatisch alle 15 Minuten.</p>
+        <p class="card-subtitle">Durchsucht den EPG automatisch nach Titeln oder Begriffen und legt Timer inkl. Vor-/Nachlauf an.</p>
       </div>
-      <button type="button" class="secondary sm" onclick="scanAutoTimersNow()">EPG jetzt prüfen</button>
+      <button type="button" class="secondary sm" onclick="scanAutoTimersNow()">EPG jetzt abgleichen</button>
     </div>
     <div class="form-row">
-      <div class="form-group" style="flex:1;"><label for="autoTimerChannel">Sender (optional)</label><select id="autoTimerChannel"><option value="">Alle Sender</option></select></div>
-      <div class="form-group" style="flex:2;"><label for="autoTimerKeyword">Suchbegriff im EPG-Titel</label><input id="autoTimerKeyword" type="text" placeholder="z. B. Tatort, Tagesschau, Formel 1"></div>
-      <div class="form-end"><button type="button" class="primary sm" onclick="createAutoTimerRule()">Regel anlegen</button></div>
+      <div class="form-group" style="flex:1;min-width:170px;"><label for="autoTimerChannel">Sender (optional)</label><select id="autoTimerChannel"><option value="all">Alle Sender</option></select></div>
+      <div class="form-group" style="flex:2;min-width:200px;"><label for="autoTimerQuery">Suchbegriff im EPG-Titel</label><input id="autoTimerQuery" type="text" placeholder="z. B. Tatort, Tagesschau, Formel 1"></div>
+      <div class="form-group" style="width:92px;"><label for="autoPadBefore">Vorlauf (m)</label><input id="autoPadBefore" type="number" min="0" max="60" value="3"></div>
+      <div class="form-group" style="width:92px;"><label for="autoPadAfter">Nachlauf (m)</label><input id="autoPadAfter" type="number" min="0" max="90" value="5"></div>
+      <div class="form-end"><button type="button" class="primary" onclick="createAutoTimerRule()">Regel anlegen</button></div>
     </div>
-    <div id="autoTimerList" class="item-list"><div class="empty-msg">Noch keine Auto-Timer-Regeln angelegt.</div></div>
+    <div id="autoTimersList" class="item-list"><div class="empty-msg">Noch keine Auto-Timer-Regeln angelegt.</div></div>
   </div>
 </div>
 
@@ -21,14 +23,14 @@
     <div class="card-header-row" style="flex-wrap:wrap;">
       <div>
         <h3>Aufnahme-Automatik &amp; Speicher-Schutz</h3>
-        <p class="card-subtitle">Nachbearbeitung, Platz-Quota, NAS-Export und optionaler UI-Schutz.</p>
+        <p class="card-subtitle">Nachbearbeitung, Platz-Quota, NAS-Export und optionaler UI-Passwortschutz.</p>
       </div>
-      <button type="button" class="primary sm" onclick="saveServerSettings()">Speichern</button>
+      <button type="button" class="primary sm" onclick="saveServerSettings()">Einstellungen speichern</button>
     </div>
     <div class="sys-btn-row">
-      <label class="check-row"><input type="checkbox" id="cfgWriteNfo"><span>.nfo Metadaten schreiben</span></label>
-      <label class="check-row"><input type="checkbox" id="cfgWriteThumb"><span>Vorschaubild (.jpg) erstellen</span></label>
-      <label class="check-row"><input type="checkbox" id="cfgAutoMp4"><span>Auto-MP4 nach Aufnahme</span></label>
+      <label class="check-row"><input type="checkbox" id="cfgWriteNfo"><span>.nfo Metadaten</span></label>
+      <label class="check-row"><input type="checkbox" id="cfgWriteThumb"><span>Vorschaubild (.jpg)</span></label>
+      <label class="check-row"><input type="checkbox" id="cfgAutoMp4"><span>Auto-MP4 Remux</span></label>
       <label class="check-row"><input type="checkbox" id="cfgQuotaCleanup"><span>Älteste löschen bei Platzmangel</span></label>
     </div>
     <div class="sys-divider form-row">

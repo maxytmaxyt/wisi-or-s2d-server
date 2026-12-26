@@ -227,8 +227,16 @@ private struct HardwareSignalDetailView: View {
         Form {
             Section("Tuner & Signal (0xF6/0x02)") {
                 infoRow("Status", appState.directConnected ? "Verbunden" : "Getrennt")
-                infoRow("Signal (AGC)", "\(appState.effectiveSignal.strength)%")
-                infoRow("Qualität (SNR)", "\(appState.effectiveSignal.quality)% \(appState.effectiveSignal.locked ? "🔒" : "")")
+                VStack(alignment: .leading, spacing: 6) {
+                    infoRow("Signalstärke (AGC)", "\(appState.effectiveSignal.strength)%")
+                    ProgressView(value: Double(min(100, max(0, appState.effectiveSignal.strength))), total: 100)
+                        .tint(.blue)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    infoRow("Signalqualität (SNR)", "\(appState.effectiveSignal.quality)% \(appState.effectiveSignal.locked ? "· Lock" : "")")
+                    ProgressView(value: Double(min(100, max(0, appState.effectiveSignal.quality))), total: 100)
+                        .tint(appState.effectiveSignal.locked ? .green : .orange)
+                }
             }
 
             Section("Gerätedaten (0xFA)") {

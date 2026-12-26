@@ -289,29 +289,34 @@ def render_clip_page(
   <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
   <title>WISI S2D – Instant Mini-Player</title>
   <style>
-    *{{box-sizing:border-box}}body{{margin:0;background:#0a0e17;color:#eef2ff;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:env(safe-area-inset-top) 14px 20px}}
-    .wrap{{max-width:760px;margin:14px auto;display:flex;flex-direction:column;gap:12px}}
-    .top{{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}}
-    .badge{{background:#1e293b;border:1px solid #334155;color:#93c5fd;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600}}
-    video{{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;border:1px solid #26334d}}
-    .bar{{display:flex;gap:8px;flex-wrap:wrap}}
-    select,button,a.btn{{padding:9px 12px;border-radius:8px;border:1px solid #334155;font-size:14px;text-decoration:none}}
-    select{{flex:1;min-width:180px;background:#111827;color:#fff}}
-    button,.btn{{background:#2563eb;color:#fff;border:0;cursor:pointer;font-weight:600}}
-    button.sec,.btn.sec{{background:#1e293b;border:1px solid #334155;color:#e2e8f0}}
-    .note{{font-size:12px;color:#94a3b8;line-height:1.45}}
+    @keyframes clipIn{{from{{opacity:0;transform:translateY(8px)}}to{{opacity:1;transform:none}}}}
+    *{{box-sizing:border-box}}body{{margin:0;background:#0e121b radial-gradient(ellipse 85% 340px at 50% -90px,rgba(32,180,243,.11),transparent 72%);color:#eaf0f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;padding:env(safe-area-inset-top) 16px 24px}}
+    .wrap{{max-width:780px;margin:16px auto;background:linear-gradient(180deg,#181f2c,#141a26);border:1px solid rgba(160,185,220,.13);border-radius:18px;padding:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.055),0 16px 38px -14px rgba(0,0,0,.68);display:flex;flex-direction:column;gap:13px;animation:clipIn .24s cubic-bezier(.22,1,.36,1) both}}
+    .top{{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}}
+    h1{{margin:0;font-size:16px;letter-spacing:-.015em}}
+    .badge{{background:rgba(32,180,243,.15);border:1px solid rgba(32,180,243,.28);color:#7cd4fd;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}}
+    video{{width:100%;aspect-ratio:16/9;background:#04070c;border-radius:12px;border:1px solid rgba(160,185,220,.13);display:block}}
+    .bar{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}
+    select,button,a.btn{{padding:9px 13px;border-radius:9px;border:1px solid rgba(160,185,220,.15);font-size:13.5px;text-decoration:none;transition:all .15s ease}}
+    select{{flex:1;min-width:180px;background:#1b2333;color:#fff;outline:none}}
+    select:focus{{border-color:#20b4f3;box-shadow:0 0 0 3px rgba(32,180,243,.15)}}
+    button,.btn{{background:linear-gradient(180deg,#29baf7,#149be0);color:#09101a;border:0;cursor:pointer;font-weight:700}}
+    button:active,.btn:active{{transform:scale(.98)}}
+    button.sec,.btn.sec{{background:#1b2333;border:1px solid rgba(160,185,220,.16);color:#e2e8f0;font-weight:600}}
+    button.sec:hover,.btn.sec:hover{{background:#232d40}}
+    .note{{font-size:12px;color:#8f9eb3;line-height:1.45}}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="top">
-      <div style="display:flex;align-items:center;gap:8px;"><strong>WISI S2D Mini-Player</strong><span class="badge">Instant Clip</span></div>
+      <div style="display:flex;align-items:center;gap:9px;"><h1>WISI S2D Mini-Player</h1><span class="badge">Instant Clip</span></div>
       <div class="bar"><a class="btn sec" href="{clip_mc_href}">iOS Clip laden</a><a class="btn sec" href="/">Voll-App</a></div>
     </div>
     <video id="clipVideo" controls playsinline webkit-playsinline x-webkit-airplay="allow"></video>
     <div class="bar">
-      <select id="clipSelect" onchange="startClipChannel()">{opts}</select>
-      <button type="button" onclick="startClipChannel()">Play</button>
+      <select id="clipSelect" aria-label="Sender auswählen" onchange="startClipChannel()">{opts}</select>
+      <button type="button" onclick="startClipChannel()">▶ Play</button>
       <button type="button" class="sec" onclick="stopClip(true)">Stopp</button>
     </div>
     <div id="clipMsg" class="note">Bereit – nutzt automatisch natives Apple HLS (.m3u8) auf Safari/iOS bzw. MSE auf Desktop.</div>

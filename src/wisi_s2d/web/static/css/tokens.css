@@ -1,33 +1,41 @@
 :root {
-  --bg: hsl(222, 24%, 8%);
-  --bg-header: hsl(222, 24%, 10%);
-  --card: hsl(222, 21%, 12.5%);
-  --card-subtle: hsl(222, 22%, 10%);
-  --card-hover: hsl(222, 20%, 16%);
-  --input-bg: hsl(222, 22%, 15%);
-  --border: hsla(215, 28%, 72%, 0.11);
-  --border-strong: hsla(215, 28%, 72%, 0.24);
-  --text: hsl(214, 32%, 93%);
-  --text-muted: hsl(215, 18%, 64%);
-  --text-dim: hsl(215, 15%, 48%);
-  --primary: hsl(199, 89%, 56%);
-  --primary-hover: hsl(199, 92%, 48%);
-  --primary-soft: hsla(199, 89%, 56%, 0.14);
-  --accent: hsl(152, 68%, 46%);
-  --accent-soft: hsla(152, 68%, 46%, 0.15);
-  --accent-danger: hsl(0, 78%, 58%);
-  --accent-danger-soft: hsla(0, 78%, 58%, 0.16);
-  --accent-warn: hsl(38, 92%, 55%);
-  --accent-warn-soft: hsla(38, 92%, 55%, 0.15);
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --shadow-card: 0 6px 18px -10px rgba(0, 0, 0, 0.45);
-  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --bg: hsl(220, 26%, 7.5%);
+  --bg-elevated: hsl(220, 25%, 10%);
+  --bg-header: hsla(220, 26%, 9%, 0.82);
+  --card: hsl(220, 22%, 12%);
+  --card-subtle: hsl(220, 24%, 9.6%);
+  --card-hover: hsl(220, 20%, 15.5%);
+  --input-bg: hsl(220, 23%, 14%);
+  --input-hover: hsl(220, 22%, 16.5%);
+  --border: hsla(214, 28%, 74%, 0.11);
+  --border-strong: hsla(214, 28%, 76%, 0.22);
+  --surface-highlight: inset 0 1px 0 hsla(0, 0%, 100%, 0.055);
+  --text: hsl(212, 32%, 94%);
+  --text-muted: hsl(214, 17%, 65%);
+  --text-dim: hsl(214, 14%, 47%);
+  --primary: hsl(198, 90%, 54%);
+  --primary-hover: hsl(198, 92%, 47%);
+  --primary-soft: hsla(198, 90%, 54%, 0.14);
+  --accent: hsl(154, 70%, 45%);
+  --accent-soft: hsla(154, 70%, 45%, 0.15);
+  --accent-danger: hsl(356, 80%, 58%);
+  --accent-danger-soft: hsla(356, 80%, 58%, 0.15);
+  --accent-warn: hsl(36, 92%, 56%);
+  --accent-warn-soft: hsla(36, 92%, 56%, 0.15);
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 2px 8px -2px rgba(0, 0, 0, 0.36);
+  --shadow-card: var(--surface-highlight), 0 12px 30px -14px rgba(0, 0, 0, 0.62);
+  --shadow-float: var(--surface-highlight), 0 18px 42px -12px rgba(0, 0, 0, 0.75);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.2, 0.85, 0.3, 1.08);
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-* {
+*, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -35,12 +43,18 @@
 
 html {
   color-scheme: dark;
-  scrollbar-color: hsla(215, 20%, 60%, 0.28) transparent;
+  scrollbar-color: hsla(214, 22%, 62%, 0.28) transparent;
   scrollbar-width: thin;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 body {
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 85% 400px at 50% -110px, hsla(198, 78%, 46%, 0.085), transparent 72%),
+    radial-gradient(ellipse 55% 340px at 92% 0%, hsla(154, 65%, 42%, 0.045), transparent 70%);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font);
   font-size: 14px;
@@ -57,10 +71,11 @@ body {
 
 main {
   flex: 1;
-  padding: 18px 22px;
-  max-width: 1520px;
+  padding: 20px 24px 32px;
+  max-width: 1540px;
   margin: 0 auto;
   width: 100%;
+  view-transition-name: site-main;
 }
 
 .stack-lg {
@@ -72,9 +87,9 @@ main {
 .empty-msg {
   color: var(--text-muted);
   font-size: 0.84rem;
-  padding: 10px 0;
-}
-
-@view-transition {
-  navigation: auto;
+  padding: 18px 14px;
+  text-align: center;
+  background: hsla(220, 22%, 14%, 0.38);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
 }

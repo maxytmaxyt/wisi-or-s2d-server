@@ -13,29 +13,43 @@
   flex-wrap: wrap;
 }
 
+.epg-toolbar-actions .search-input-wrap {
+  min-width: 220px;
+  max-width: 300px;
+}
+
+.epg-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
 .epg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+  gap: 14px;
 }
 
 .epg-card {
   background: var(--card-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
+  contain-intrinsic-size: auto 245px;
+  transition: border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
 }
 
-@supports not (content-visibility: auto) {
-  .epg-card,
-  .item-row {
-    contain: layout style paint;
-  }
+.epg-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
 }
 
 .epg-card-header {
@@ -43,54 +57,57 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
 }
 
+.epg-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
 .epg-card-header h4 {
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   font-weight: 700;
   color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .epg-event-item {
   background: var(--input-bg);
-  border: 1px solid hsla(215, 25%, 70%, 0.06);
-  padding: 8px 10px;
+  border: 1px solid hsla(214, 25%, 70%, 0.065);
+  padding: 9px 11px;
   border-radius: var(--radius-sm);
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 9px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.epg-event-item.is-first {
-  border-left: 3px solid var(--primary);
-}
-
-.epg-event-meta {
-  min-width: 0;
-}
+.epg-event-item:hover { background: var(--input-hover); border-color: var(--border-strong); }
+.epg-event-item.is-first { border-left: 3px solid var(--primary); background: hsla(198, 90%, 54%, 0.07); }
+.epg-event-meta { min-width: 0; flex: 1; }
 
 .epg-time {
-  color: var(--primary);
+  color: hsl(198, 92%, 66%);
   font-size: 0.72rem;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  margin-bottom: 1px;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.epg-title {
-  font-weight: 600;
-  font-size: 0.82rem;
-  color: #fff;
-}
-
+.epg-title { font-weight: 600; font-size: 0.83rem; color: #fff; line-height: 1.35; }
 .epg-desc-box {
-  margin-top: 6px;
-  font-size: 0.76rem;
-  line-height: 1.45;
-  color: var(--text-muted);
-  white-space: pre-wrap;
+  margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border);
+  font-size: 0.76rem; line-height: 1.5; color: var(--text-muted);
+  white-space: pre-wrap; animation: cardReveal 0.18s var(--ease-out) both;
 }

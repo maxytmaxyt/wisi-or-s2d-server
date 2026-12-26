@@ -28,6 +28,7 @@ Thumbs.db
 *.pcap.extracted/
 ffmpeg.exe
 recordings/certs/
+recordings/*.json
 dist/
 *.bundle
 ios/WisiTV/build/

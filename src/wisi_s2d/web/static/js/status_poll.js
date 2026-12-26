@@ -19,10 +19,12 @@ window.applyStatusSnapshot = function applyStatusSnapshot(data) {
   if (typeof data.ffmpeg_available === 'boolean') ffmpegAvailable = data.ffmpeg_available;
   wasConnected = Boolean(data.connected);
   const connTxt = wasConnected ? `Verbunden (${data.ip})` : 'Getrennt';
-  const connCls = wasConnected ? 'badge connected' : 'badge disconnected';
+  const baseCls = wasConnected ? 'badge connected' : 'badge disconnected';
   for (const id of ['connBadge', 'sysDongleConnBadge']) {
     const el = document.getElementById(id);
-    if (el && (el.className !== connCls || el.textContent !== connTxt)) { el.className = connCls; el.textContent = connTxt; }
+    if (!el) continue;
+    const targetCls = id === 'connBadge' ? `${baseCls} badge-clickable` : baseCls;
+    if (el.className !== targetCls || el.textContent !== connTxt) { el.className = targetCls; el.textContent = connTxt; }
   }
   const ipInput = document.getElementById('dongleIpInput');
   if (wasConnected && ipInput && data.ip && document.activeElement !== ipInput) ipInput.value = data.ip;

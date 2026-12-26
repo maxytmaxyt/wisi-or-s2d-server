@@ -1,18 +1,18 @@
 <section id="page-system" class="page-section stack-lg">
   <div class="channels-card sys-header-card">
-    <div class="card-header-row">
+    <div class="card-header-row" style="flex-wrap:wrap;">
       <div>
         <h3>Einstellungen &amp; Systemverwaltung</h3>
-        <p class="card-subtitle">Aufgeräumt nach Themen: Apps &amp; HTTPS, Energie &amp; Tuner, Updates, Meldungen und Hardware-Diagnose.</p>
+        <p class="card-subtitle">Übersichtlich gegliedert: Apps &amp; HTTPS, Dongle &amp; Energie, Updates, Benachrichtigungen und Hardware-Diagnose.</p>
       </div>
     </div>
     <div class="sys-subnav" role="tablist" aria-label="Einstellungsbereiche">
       <button type="button" class="sys-subtab active" data-sys-nav="general" onclick="setSystemTab('general')">Apps, Proxy &amp; HTTPS</button>
-      <button type="button" class="sys-subtab" data-sys-nav="power" onclick="setSystemTab('power')">Energie &amp; Tuner</button>
+      <button type="button" class="sys-subtab" data-sys-nav="power" onclick="setSystemTab('power')">Dongle &amp; Energie</button>
       <button type="button" class="sys-subtab" data-sys-nav="updates" onclick="setSystemTab('updates')">Updates &amp; ZIP</button>
       <button type="button" class="sys-subtab" data-sys-nav="notify" onclick="setSystemTab('notify')">Meldungen &amp; MQTT</button>
       <button type="button" class="sys-subtab" data-sys-nav="diag" onclick="setSystemTab('diag')">Hardware &amp; Logs</button>
-      <button type="button" class="sys-subtab" data-sys-nav="all" onclick="setSystemTab('all')">Alle</button>
+      <button type="button" class="sys-subtab" data-sys-nav="all" onclick="setSystemTab('all')">Alle Bereiche</button>
     </div>
   </div>
 
@@ -23,7 +23,10 @@
   <div class="sys-panel" data-sys-tab="diag">
     <div class="channels-card">
       <div class="card-header-row">
-        <h3>Hardware-, Firmware- &amp; App-Proxy-Details</h3>
+        <div>
+          <h3>Hardware-, Firmware- &amp; App-Proxy-Details</h3>
+          <p class="card-subtitle">Live ausgelesene APIX-Geräteinformationen (0xFA/0x00, 0x07, 0x08) &amp; Proxy-Status.</p>
+        </div>
         <button type="button" class="secondary sm" onclick="loadInfo()">Aktualisieren</button>
       </div>
       <div id="infoTable"><p class="empty-msg">Lade Hardware-Informationen…</p></div>
@@ -31,7 +34,10 @@
 
     <div class="channels-card">
       <div class="card-header-row">
-        <h3>Live-Server-Logs</h3>
+        <div>
+          <h3>Live-Server-Logs</h3>
+          <p class="card-subtitle">Letzte Protokolleinträge des Hintergrunddienstes aus dem Ring-Puffer.</p>
+        </div>
         <button type="button" class="secondary sm" onclick="loadServerLogs()">Aktualisieren</button>
       </div>
       <pre id="serverLogsOutput" class="diag-output visible">Lade Server-Logs…</pre>

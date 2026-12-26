@@ -12,8 +12,8 @@ function setEpgView(mode) {
   const bTl = document.getElementById('btnEpgTimeline');
   if (grid) grid.style.display = epgViewMode === 'cards' ? 'grid' : 'none';
   if (tl) tl.style.display = epgViewMode === 'timeline' ? 'block' : 'none';
-  if (bCards) bCards.className = epgViewMode === 'cards' ? 'primary sm' : 'secondary sm';
-  if (bTl) bTl.className = epgViewMode === 'timeline' ? 'primary sm' : 'secondary sm';
+  bCards?.classList.toggle('active', epgViewMode === 'cards');
+  bTl?.classList.toggle('active', epgViewMode === 'timeline');
   if (epgViewMode === 'timeline') renderEpgTimeline();
 }
 
@@ -38,16 +38,20 @@ function renderEpgTimeline() {
   const tl = document.getElementById('epgTimeline');
   if (!tl) return;
   const q = (document.getElementById('epgSearch')?.value || '').toLowerCase().trim();
+  const favOnly = typeof epgQuickFilter !== 'undefined' && epgQuickFilter === 'fav';
   const ordered = [];
   const seen = new Set();
   for (const ch of currentChannels) {
+    if (favOnly && !ch.is_favorite) continue;
     const sid = String(ch.service_id);
     if (!seen.has(sid) && (cachedEpgData[sid] || []).length > 0) { seen.add(sid); ordered.push({ sid, ch }); }
   }
-  for (const sid of Object.keys(cachedEpgData || {})) {
-    if (!seen.has(String(sid)) && (cachedEpgData[sid] || []).length > 0) ordered.push({ sid: String(sid), ch: { name: 'SID ' + sid, prog_idx: 0 } });
+  if (!favOnly) {
+    for (const sid of Object.keys(cachedEpgData || {})) {
+      if (!seen.has(String(sid)) && (cachedEpgData[sid] || []).length > 0) ordered.push({ sid: String(sid), ch: { name: 'SID ' + sid, prog_idx: 0 } });
+    }
   }
-  if (ordered.length === 0) { tl.innerHTML = '<p class="empty-msg">Keine EPG-Daten für Zeitleiste. Klicke auf "EPG laden".</p>'; return; }
+  if (ordered.length === 0) { tl.innerHTML = '<p class="empty-msg">Keine EPG-Daten für die Zeitleiste. Klicke auf „EPG laden“.</p>'; return; }
 
   const nowSec = Math.floor(Date.now() / 1000);
   const winStart = (nowSec - (nowSec % 1800) - 1800) + tlOffsetHours * 3600;
@@ -86,8 +90,8 @@ function renderEpgTimeline() {
     rows.push(`<div class="epg-tl-row"><div class="epg-tl-ch" title="${escapeHtml(ch.name)}">${escapeHtml(ch.name)}</div><div class="epg-tl-track">${nowLineHtml}${slots}</div></div>`);
   }
 
-  const navBar = `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap;"><span style="font-size:.78rem;color:var(--text-muted);">${rows.length}/${ordered.length} Sender im 4h-Fenster</span><div style="display:flex;gap:6px;"><button type="button" class="secondary sm" onclick="shiftTimeline(-2)">◀ -2h</button><button type="button" class="secondary sm" onclick="shiftTimeline(0)">Jetzt</button><button type="button" class="secondary sm" onclick="shiftTimeline(2)">+2h ▶</button></div></div>`;
+  const navBar = `<div class="epg-tl-nav"><span style="font-size:.78rem;color:var(--text-muted);">${rows.length}/${ordered.length} Sender im 4h-Fenster</span><div style="display:flex;gap:6px;"><button type="button" class="secondary sm" onclick="shiftTimeline(-2)">◀ -2h</button><button type="button" class="secondary sm" onclick="shiftTimeline(0)">Jetzt</button><button type="button" class="secondary sm" onclick="shiftTimeline(2)">+2h ▶</button></div></div>`;
   tl.innerHTML = navBar + (rows.length > 0
     ? `<div class="epg-tl-inner"><div class="epg-tl-row epg-tl-hdr"><div class="epg-tl-ch">Sender</div><div class="epg-tl-track">${ticks.join('')}${nowLineHtml}</div></div>${rows.join('')}</div>`
-    : '<p class="empty-msg">Keine Sendungen in diesem 4h-Fenster. Nutze -2h/+2h oder "EPG laden".</p>');
+    : '<p class="empty-msg">Keine Sendungen in diesem 4h-Fenster. Nutze -2h/+2h oder „EPG laden“.</p>');
 }

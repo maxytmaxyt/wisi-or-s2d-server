@@ -1,11 +1,12 @@
 .timeshift-bar {
   background: var(--card-subtle);
-  padding: 10px 12px;
+  padding: 11px 13px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+  animation: cardReveal 0.22s var(--ease-out) both;
 }
 
 .timeshift-bar.is-idle {
@@ -13,7 +14,7 @@
 }
 
 .timeshift-bar.disabled-bar {
-  opacity: 0.6;
+  opacity: 0.58;
 }
 
 .timeshift-top {
@@ -40,21 +41,23 @@
 .timeshift-slider-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 
 .timeshift-label {
   font-size: 0.68rem;
+  font-weight: 600;
   color: var(--text-dim);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 #timeshiftSlider {
   flex: 1;
   accent-color: var(--primary);
   cursor: pointer;
-  height: 5px;
+  height: 6px;
+  border-radius: 99px;
 }
 
 .timeshift-controls {
@@ -66,18 +69,23 @@
 
 .fav-btn {
   background: transparent;
+  box-shadow: none;
   border: none;
-  padding: 2px 4px;
+  padding: 2px 5px;
   color: var(--text-dim);
-  font-size: 0.92rem;
+  font-size: 0.96rem;
   line-height: 1;
+  border-radius: 6px;
+  transition: color 0.16s ease, transform 0.16s var(--ease-spring), background-color 0.16s ease;
 }
 
 .fav-btn:hover:not(:disabled) {
-  background: transparent;
+  background: hsla(36, 92%, 56%, 0.12);
   color: var(--accent-warn);
+  filter: none;
 }
 
 .fav-btn.is-fav {
   color: var(--accent-warn);
+  animation: favPop 0.28s var(--ease-spring);
 }

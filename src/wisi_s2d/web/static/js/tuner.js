@@ -2,11 +2,15 @@
  * tuner.js – Transponder-Tuning & Sendersuchlauf
  */
 
-function applyTransponderPreset(freq, pol, sr, sat) {
+function applyTransponderPreset(freq, pol, sr, sat, btnEl) {
   document.getElementById('tuneFreq').value = freq;
   document.getElementById('tunePol').value = pol;
   document.getElementById('tuneSr').value = sr;
   document.getElementById('tuneSat').value = sat;
+  if (btnEl) {
+    document.querySelectorAll('.preset-row button').forEach(b => { b.className = 'secondary sm'; });
+    btnEl.className = 'primary sm';
+  }
   showToast(`Preset geladen: ${freq} MHz ${pol} ${sr} kS/s`);
 }
 

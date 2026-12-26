@@ -220,16 +220,24 @@ class WebAppStructureTests(unittest.TestCase):
         tuner_html = render_page("tuner")
         self.assertIn("page-tuner", tuner_html)
         self.assertIn("scanBox", tuner_html)
+        self.assertIn("tuner-hero-meters", tuner_html)
 
         rec_html = render_page("recordings")
         self.assertIn("page-recordings", rec_html)
         self.assertIn("timerChannelSelect", rec_html)
         self.assertIn("timersList", rec_html)
+        self.assertIn("autoTimerQuery", rec_html)
+        self.assertIn("autoTimersList", rec_html)
+        self.assertIn("recTrimModal", rec_html)
 
         sys_html = render_page("system")
         self.assertIn("page-system", sys_html)
         self.assertIn("infoTable", sys_html)
         self.assertIn("serverLogsOutput", sys_html)
+
+        self.assertIn("motion.css", tv_html)
+        self.assertIn("ui_ux.js", tv_html)
+        self.assertIn("data-epg-filter", epg_html)
 
         # Jede eigene HTML/CSS/JS-Datei bleibt modular (~<= 120 Zeilen)
         for p in STATIC_DIR.rglob("*"):

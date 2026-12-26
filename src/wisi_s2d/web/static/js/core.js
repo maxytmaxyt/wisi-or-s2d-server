@@ -1,5 +1,5 @@
 /**
- * core.js – Gemeinsame Hilfsfunktionen, Toast, Cache & EPG-Datums-Parser
+ * core.js – Gemeinsame Hilfsfunktionen, animierter Toast, Cache & EPG-Datums-Parser
  */
 let currentChannels = [];
 let filteredChannels = [];
@@ -35,12 +35,22 @@ function showToast(msg, variant = 'info') {
     toastTimer = null;
   }
   t.textContent = msg;
-  t.className = variant === 'error' ? 'toast-error' : (variant === 'success' ? 'toast-success' : '');
-  t.style.display = 'block';
+  const vCls = variant === 'error' ? 'toast-error' : (variant === 'success' ? 'toast-success' : '');
+  t.className = vCls ? `${vCls} is-visible` : 'is-visible';
   toastTimer = setTimeout(() => {
-    t.style.display = 'none';
+    t.classList.remove('is-visible');
     toastTimer = null;
   }, 3600);
+}
+
+function focusPageSearch() {
+  const inp = document.getElementById('channelSearch')
+    || document.getElementById('epgSearch')
+    || document.getElementById('recSearchInput');
+  if (inp) {
+    inp.focus();
+    if (typeof inp.select === 'function') inp.select();
+  }
 }
 
 function parseEpgDateParts(rawDate) {

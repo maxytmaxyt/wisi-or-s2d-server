@@ -3,10 +3,8 @@ function setRecView(mode) {
   if (!list) return;
   const isGallery = mode === 'gallery';
   list.classList.toggle('rec-gallery', isGallery);
-  const bL = document.getElementById('btnRecListView');
-  const bG = document.getElementById('btnRecGalleryView');
-  if (bL) bL.className = isGallery ? 'secondary sm' : 'primary sm';
-  if (bG) bG.className = isGallery ? 'primary sm' : 'secondary sm';
+  document.getElementById('btnRecListView')?.classList.toggle('active', !isGallery);
+  document.getElementById('btnRecGalleryView')?.classList.toggle('active', isGallery);
   try { localStorage.setItem('wisi_rec_view', mode); } catch (e) {}
 }
 
@@ -14,12 +12,8 @@ function setRecFilter(kind, value) {
   if (kind === 'loc') {
     window.REC_STATE.filterLoc = value;
     document.querySelectorAll('#recLocFilters .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.recLoc === value));
-  } else if (kind === 'folder') {
-    window.REC_STATE.filterFolder = value;
-    renderFolderFilters();
-  } else if (kind === 'search') {
-    window.REC_STATE.search = String(value || '').trim().toLowerCase();
-  }
+  } else if (kind === 'folder') { window.REC_STATE.filterFolder = value; renderFolderFilters(); }
+  else if (kind === 'search') window.REC_STATE.search = String(value || '').trim().toLowerCase();
   renderRecordingsList();
 }
 
@@ -31,9 +25,7 @@ function renderFolderFilters() {
   (window.REC_STATE.list || []).forEach(r => { if (r.folder) folders.add(r.folder); });
   ((window.REC_STATE.storage && window.REC_STATE.storage.folders) || []).forEach(f => folders.add(f));
   const items = [['all', 'Alle Ordner'], ['__root__', 'Hauptordner'], ...Array.from(folders).sort().map(f => [f, f])];
-  box.innerHTML = items.map(([val, label]) =>
-    `<button type="button" class="filter-pill ${cur === val ? 'active' : ''}" data-folder-val="${escapeHtml(val)}">${escapeHtml(label)}</button>`
-  ).join('');
+  box.innerHTML = items.map(([val, label]) => `<button type="button" class="filter-pill ${cur === val ? 'active' : ''}" data-folder-val="${escapeHtml(val)}">${escapeHtml(label)}</button>`).join('');
 }
 
 document.addEventListener('click', ev => {
@@ -47,20 +39,19 @@ function _completenessPill(r) {
 }
 
 function _buildRecRowHtml(r, idx) {
-  const qs = getRecQuery(r);
-  const enc = encodeURIComponent(r.filename);
+  const qs = getRecQuery(r), enc = encodeURIComponent(r.filename);
   const badge = r.is_mp4 ? '<span class="tag fta">MP4</span>' : '<span class="tag neutral">TS</span>';
   const locTag = r.location === 'usb' ? '<span class="tag tv">USB-Stick</span>' : '<span class="tag neutral">Intern</span>';
   const folderTag = r.folder ? `<span class="tag radio">${escapeHtml(r.folder)}</span>` : '';
   const codecTxt = r.video_codec ? `<span class="tag neutral mono">${escapeHtml(r.video_codec)}${r.resolution ? ' ' + escapeHtml(r.resolution) : ''}</span>` : '';
   const playUrl = `/?play_rec=${enc}${r.location ? '&loc=' + encodeURIComponent(r.location) : ''}${r.folder ? '&folder=' + encodeURIComponent(r.folder) : ''}`;
-  const thumb = `<div class="rec-thumb-wrap"><img class="rec-thumb" loading="lazy" src="/api/recordings/thumb/${enc}${qs}" alt="" onerror="this.style.display='none'"></div>`;
+  const thumb = `<div class="rec-thumb-wrap"><span style="position:absolute;">${r.is_mp4 ? 'MP4' : 'MPEG-TS'}</span><img class="rec-thumb" loading="lazy" src="/api/recordings/thumb/${enc}${qs}" alt="" onerror="this.style.display='none'"></div>`;
   const moreItems = `${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="mp4" data-rec-idx="${idx}">Als MP4 speichern</button>`}
     <button type="button" class="secondary sm" data-act="trim" data-rec-idx="${idx}">Schneiden…</button>
     ${r.is_mp4 ? '' : `<button type="button" class="secondary sm" data-act="decrypt" data-rec-idx="${idx}">Entschlüsseln</button>`}
     <button type="button" class="secondary sm" data-act="nas" data-rec-idx="${idx}">Ins NAS exportieren</button>
     <a class="btn-link" href="/api/recordings/${enc}${qs}" download><span class="btn-like secondary sm">Download</span></a>`;
-  const actions = `<a class="btn-link" href="${playUrl}"><span class="btn-like primary sm">Abspielen</span></a>
+  const actions = `<a class="btn-link" href="${playUrl}"><span class="btn-like primary sm">▶ Abspielen</span></a>
     <button type="button" class="secondary sm" data-act="move" data-rec-idx="${idx}">Verschieben</button>
     <details class="tv-more-menu"><summary class="btn-like secondary sm">Aktionen &#9662;</summary><div class="tv-more-pop">${moreItems}</div></details>
     <button type="button" class="danger sm" data-act="del" data-rec-idx="${idx}">Löschen</button>`;
@@ -73,8 +64,7 @@ function _buildRecRowHtml(r, idx) {
 function renderRecordingsList() {
   const listEl = document.getElementById('recordingsList');
   if (!listEl) return;
-  const st = window.REC_STATE;
-  const rows = [];
+  const st = window.REC_STATE, rows = [];
   (st.list || []).forEach((r, idx) => {
     if (st.filterLoc !== 'all' && (r.location || 'internal') !== st.filterLoc) return;
     if (st.filterFolder === '__root__' && r.folder) return;
@@ -93,22 +83,34 @@ function renderRecordingsList() {
   setRecView(savedView);
 }
 
-async function trimRecordingPrompt(idx) {
-  const r = getRecItem(idx);
+function trimRecordingPrompt(idx) {
+  const r = getRecItem(idx), modal = document.getElementById('recTrimModal');
+  if (!r || !modal) return;
+  window.REC_STATE.trimIdx = Number(idx);
+  document.getElementById('recTrimTitle').textContent = r.filename;
+  document.getElementById('trimStartSec').value = '0';
+  document.getElementById('trimEndSec').value = '';
+  document.getElementById('trimReplaceOrig').checked = false;
+  modal.classList.remove('is-hidden');
+}
+
+function closeTrimModal() { document.getElementById('recTrimModal')?.classList.add('is-hidden'); }
+
+async function submitTrimModal() {
+  const r = getRecItem(window.REC_STATE.trimIdx);
   if (!r) return;
-  const start = prompt(`Start-Versatz in Sekunden abschneiden (${r.filename}):`, '0');
-  if (start === null) return;
-  const end = prompt('Optionales Ende in Sekunden (leer = bis Ende behalten):', '');
-  const replace = confirm('Originaldatei durch gekürzte Fassung ersetzen? (Abbrechen = Kopie _cut anlegen)');
+  const start = parseFloat(document.getElementById('trimStartSec')?.value || '0') || 0;
+  const endRaw = document.getElementById('trimEndSec')?.value.trim() || '';
+  const replace = !!document.getElementById('trimReplaceOrig')?.checked;
+  closeTrimModal();
+  showToast(`Schneide ${r.filename}…`);
   const res = await fetch('/api/recordings/trim', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename: r.filename, rel_path: r.rel_path, location: r.location, folder: r.folder, start_sec: parseFloat(start) || 0, end_sec: end ? parseFloat(end) : 0, replace }),
+    body: JSON.stringify({ filename: r.filename, rel_path: r.rel_path, location: r.location, folder: r.folder, start_sec: start, end_sec: endRaw ? parseFloat(endRaw) : 0, replace }),
   });
   const data = await res.json();
   showToast(data.message || 'Fertig', data.success ? 'success' : 'error');
   loadRecordings(false);
 }
 
-async function exportRecordingToNas(idx) {
-  return _postRecAction('/api/recordings/export', idx, '', 'Exportiert');
-}
+async function exportRecordingToNas(idx) { return _postRecAction('/api/recordings/export', idx, '', 'Exportiert'); }

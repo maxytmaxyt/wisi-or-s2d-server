@@ -1,63 +1,77 @@
 .tv-layout {
   display: grid;
-  grid-template-columns: minmax(410px, 1.12fr) 1fr;
-  gap: 18px;
+  grid-template-columns: minmax(420px, 1.14fr) 1fr;
+  gap: 20px;
   align-items: start;
 }
+
+@media (min-width: 1081px) {
+  .player-card {
+    position: sticky;
+    top: 112px;
+  }
+}
+
 @media (max-width: 1080px) {
   .tv-layout { grid-template-columns: 1fr; }
 }
 
 .player-card { overflow: visible; display: flex; flex-direction: column; }
 .player-card .video-container { border-radius: var(--radius-lg) var(--radius-lg) 0 0; overflow: hidden; }
-.player-info { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.player-info { padding: 16px 18px; display: flex; flex-direction: column; gap: 13px; }
 
 .player-title-row {
   display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;
 }
 .player-title-meta { min-width: 0; flex: 1; }
 .player-title {
-  font-size: 1.04rem; font-weight: 700; color: #fff;
+  font-size: 1.06rem; font-weight: 700; letter-spacing: -0.015em; color: #fff;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
 .player-now-playing {
-  font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;
+  font-size: 0.79rem; color: var(--text-muted); margin-top: 3px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .player-epg-progress-wrap {
-  margin-top: 5px; height: 4px; width: 100%; max-width: 340px;
-  background: hsla(215, 25%, 50%, 0.22); border-radius: 99px; overflow: hidden;
+  margin-top: 7px; height: 4px; width: 100%; max-width: 380px;
+  background: hsla(214, 24%, 52%, 0.2); border-radius: 99px; overflow: hidden;
 }
 .player-epg-progress-bar {
   height: 100%; width: 0%;
-  background: linear-gradient(90deg, var(--primary), hsl(172, 75%, 52%));
-  border-radius: 99px; transition: width 0.3s ease;
+  background: linear-gradient(90deg, var(--primary), hsl(154, 72%, 50%));
+  border-radius: 99px; transition: width 0.35s var(--ease-out);
 }
 
 .player-selectors { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .stream-mode-select {
   background: var(--input-bg); border: 1px solid var(--border); color: var(--text);
-  border-radius: var(--radius-sm); padding: 5px 9px; font-size: 0.75rem; font-weight: 500;
-  width: auto !important; flex-shrink: 0; outline: none;
+  border-radius: 7px; padding: 5px 10px; font-size: 0.75rem; font-weight: 600;
+  width: auto !important; flex-shrink: 0; outline: none; cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
+.stream-mode-select:hover { border-color: var(--border-strong); background: var(--input-hover); }
 
 .stream-metrics {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
   background: var(--card-subtle); border: 1px solid var(--border);
-  padding: 8px 12px; border-radius: var(--radius-md); font-size: 0.72rem; color: var(--text-muted);
+  padding: 9px 13px; border-radius: var(--radius-md); font-size: 0.71rem;
+  color: var(--text-muted); animation: cardReveal 0.22s var(--ease-out) both;
 }
 .stream-metrics.is-idle { display: none; }
 .stream-metrics strong {
-  color: var(--text); display: block; font-size: 0.88rem;
-  font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 1px;
+  color: #fff; display: block; font-size: 0.88rem;
+  font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px;
 }
 
 .player-bar-row {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding-top: 2px;
 }
-.player-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.player-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.player-cluster { display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 
 .qr-handover-box {
-  display: none; padding: 12px; background: var(--card-subtle);
-  border: 1px solid var(--border); border-radius: var(--radius-md); text-align: center;
+  display: none; padding: 14px; background: var(--card-subtle);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  text-align: center; animation: cardReveal 0.2s var(--ease-out) both;
 }

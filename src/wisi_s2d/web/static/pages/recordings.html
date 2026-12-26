@@ -8,7 +8,7 @@
     <div class="card-header-row" style="flex-wrap:wrap;">
       <div>
         <h3>Aufnahmen, Timer &amp; Speicher</h3>
-        <p class="card-subtitle">Aufgeräumt nach Mediathek &amp; Verschieben, Timer-Planung und USB-Aufnahmespeicher.</p>
+        <p class="card-subtitle">Mediathek mit Drag-&amp;-Drop-Ordnern, Serien-/Auto-Timer und USB-Aufnahmespeicher.</p>
       </div>
       <div class="sys-btn-row">
         <button id="recTargetChip" type="button" class="secondary sm" onclick="setRecTab('storage')" title="Speicherort wechseln">Ziel: Intern</button>
@@ -16,10 +16,10 @@
       </div>
     </div>
     <div class="sys-subnav" role="tablist" aria-label="Aufnahmen-Bereiche">
-      <button type="button" class="sys-subtab active" data-rec-nav="media" onclick="setRecTab('media')">Mediathek &amp; Verschieben</button>
+      <button type="button" class="sys-subtab active" data-rec-nav="media" onclick="setRecTab('media')">Mediathek &amp; Ordner</button>
       <button type="button" class="sys-subtab" data-rec-nav="timers" onclick="setRecTab('timers')">Timer &amp; Auto-Timer</button>
       <button type="button" class="sys-subtab" data-rec-nav="storage" onclick="setRecTab('storage')">USB-Stick &amp; Speicher</button>
-      <button type="button" class="sys-subtab" data-rec-nav="all" onclick="setRecTab('all')">Alle</button>
+      <button type="button" class="sys-subtab" data-rec-nav="all" onclick="setRecTab('all')">Alle Bereiche</button>
     </div>
   </div>
 
@@ -28,11 +28,13 @@
       <div class="card-header-row" style="flex-wrap:wrap;">
         <div>
           <h3>Gespeicherte Aufnahmen</h3>
-          <p class="card-subtitle">Vollständigkeit, Laufzeit &amp; visuelles Sortieren per Ziehen oder Button.</p>
+          <p class="card-subtitle">Vollständigkeitsprüfung, Schnitt, MP4-Export &amp; visuelles Sortieren.</p>
         </div>
         <div class="sys-btn-row">
-          <button id="btnRecListView" type="button" class="primary sm" onclick="setRecView('list')">Liste</button>
-          <button id="btnRecGalleryView" type="button" class="secondary sm" onclick="setRecView('gallery')">Galerie</button>
+          <div class="sys-subnav" role="group" aria-label="Ansichtsmodus">
+            <button id="btnRecListView" type="button" class="sys-subtab active" onclick="setRecView('list')">Liste</button>
+            <button id="btnRecGalleryView" type="button" class="sys-subtab" onclick="setRecView('gallery')">Galerie</button>
+          </div>
           <button type="button" class="secondary sm" onclick="loadRecordings(false)">Aktualisieren</button>
         </div>
       </div>
@@ -40,7 +42,9 @@
       <div id="recErrorBanner" class="rec-alert is-hidden"></div>
 
       <div class="rec-toolbar">
-        <input id="recSearchInput" type="text" placeholder="Aufnahme oder Ordner suchen…" oninput="setRecFilter('search', this.value)" style="max-width:260px;">
+        <div class="search-input-wrap" style="max-width:270px;">
+          <input id="recSearchInput" class="search-input" type="text" placeholder="Aufnahme oder Ordner suchen…" oninput="setRecFilter('search', this.value)">
+        </div>
         <div id="recLocFilters" class="rec-filter-row">
           <button type="button" class="filter-pill active" data-rec-loc="all" onclick="setRecFilter('loc', 'all')">Alle Orte</button>
           <button type="button" class="filter-pill" data-rec-loc="internal" onclick="setRecFilter('loc', 'internal')">Intern</button>
@@ -51,9 +55,9 @@
 
       <div class="dropzone-box">
         <div class="dropzone-head">
-          <span class="card-subtitle"><strong>Visuell verschieben:</strong> Aufnahme auf ein Ziel ziehen oder „Verschieben“ drücken</span>
+          <span class="card-subtitle"><strong>Visuell sortieren:</strong> Aufnahme hierher ziehen oder auf „Verschieben“ klicken</span>
           <div class="sys-btn-row">
-            <input id="newFolderNameInput" type="text" placeholder="Neuer Ordner…" style="width:155px; padding:5px 9px;">
+            <input id="newFolderNameInput" type="text" placeholder="Neuer Ordner…" style="width:160px; padding:6px 10px;">
             <button type="button" class="secondary sm" onclick="createRecFolder()">+ Ordner</button>
           </div>
         </div>
@@ -69,7 +73,7 @@
       <div class="channels-card">
         <div>
           <h3>Aufnahme planen (Timer)</h3>
-          <p class="card-subtitle">Automatische Hintergrund-Aufnahme auf den aktiven Speicher.</p>
+          <p class="card-subtitle">Automatische Hintergrund-Aufnahme inkl. RTC-Auto-Wake auf den aktiven Speicher.</p>
         </div>
         <div class="form-group"><label for="timerChannelSelect">Sender auswählen</label><select id="timerChannelSelect"></select></div>
         <div class="form-group"><label for="timerTitleInput">Titel der Sendung</label><input id="timerTitleInput" type="text" placeholder="z. B. Tagesschau, Spielfilm, Doku"></div>

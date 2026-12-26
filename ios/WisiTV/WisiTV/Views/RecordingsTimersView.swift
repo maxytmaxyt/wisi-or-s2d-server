@@ -33,14 +33,17 @@ struct RecordingsTimersView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
-                switch selectedSection {
-                case .local:
-                    localRecordingsList
-                case .serverRec:
-                    serverRecordingsList
-                case .timers:
-                    timersList
+                Group {
+                    switch selectedSection {
+                    case .local:
+                        localRecordingsList
+                    case .serverRec:
+                        serverRecordingsList
+                    case .timers:
+                        timersList
+                    }
                 }
+                .animation(.easeInOut(duration: 0.2), value: selectedSection)
             }
             .navigationTitle("Aufnahmen")
             .navigationBarTitleDisplayMode(.inline)

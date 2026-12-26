@@ -1,7 +1,9 @@
 header {
   background: var(--bg-header);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
   border-bottom: 1px solid var(--border);
-  padding: 10px 22px;
+  padding: 10px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -9,32 +11,57 @@ header {
   gap: 12px;
   position: sticky;
   top: 0;
-  z-index: 100;
+  z-index: 110;
+  view-transition-name: site-header;
 }
 
 .header-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   flex-wrap: wrap;
 }
 
+.brand-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--radius-sm);
+  transition: opacity 0.16s ease, transform 0.16s var(--ease-out);
+}
+
+.brand-home-link:hover {
+  opacity: 0.94;
+}
+
+.brand-home-link:active {
+  transform: scale(0.985);
+}
+
 .logo-icon {
-  background: linear-gradient(145deg, hsl(199, 88%, 44%), hsl(199, 92%, 58%));
-  color: hsl(222, 30%, 8%);
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  background: linear-gradient(145deg, hsl(198, 92%, 56%), hsl(198, 86%, 40%));
+  box-shadow: inset 0 1px 0 hsla(0, 0%, 100%, 0.32), 0 4px 12px -2px hsla(198, 90%, 50%, 0.38);
+  color: hsl(220, 32%, 8%);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: transform 0.22s var(--ease-spring);
+}
+
+.brand-home-link:hover .logo-icon {
+  transform: rotate(-4deg) scale(1.04);
 }
 
 .logo-text h1 {
-  font-size: 0.98rem;
+  font-size: 1rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   color: #fff;
   line-height: 1.15;
 }
@@ -43,6 +70,14 @@ header {
   font-size: 0.72rem;
   color: var(--text-muted);
   line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+.header-status-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
 }
 
 .header-controls {
@@ -52,32 +87,32 @@ header {
   flex-wrap: wrap;
 }
 
-.connect-group {
-  display: flex;
+.kbd-hint {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-
-.ip-box {
-  display: flex;
-  align-items: center;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  padding: 4px 9px;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: hsla(220, 24%, 12%, 0.65);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.ip-box:focus-within {
-  border-color: var(--primary);
+.kbd-hint:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--card-hover);
 }
 
-.ip-box input {
-  background: transparent;
-  border: none;
-  padding: 5px 9px;
-  color: #fff;
+.kbd-key {
   font-family: var(--mono);
-  font-size: 0.8rem;
-  outline: none;
-  width: 132px;
+  font-size: 0.68rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: hsla(214, 25%, 70%, 0.14);
+  color: var(--text);
 }
-

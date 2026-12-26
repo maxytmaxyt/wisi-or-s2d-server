@@ -20,3 +20,21 @@
     </div>
   </div>
 </div>
+
+<div id="recTrimModal" class="rec-modal-backdrop is-hidden" onclick="if(event.target===this) closeTrimModal()">
+  <div class="channels-card rec-modal">
+    <div class="card-header-row">
+      <div><h3>Aufnahme verlustfrei schneiden</h3><p id="recTrimTitle" class="card-subtitle mono"></p></div>
+      <button type="button" class="secondary sm" onclick="closeTrimModal()">Schließen</button>
+    </div>
+    <div class="form-row">
+      <div class="form-group" style="flex:1;"><label for="trimStartSec">Start abschneiden (Sekunden)</label><input id="trimStartSec" type="number" min="0" step="1" value="0"></div>
+      <div class="form-group" style="flex:1;"><label for="trimEndSec">Ende bei Sekunde (leer = bis Schluss)</label><input id="trimEndSec" type="number" min="0" step="1" placeholder="Optional"></div>
+    </div>
+    <label class="check-row"><input type="checkbox" id="trimReplaceOrig"><span>Originaldatei ersetzen (sonst wird eine <code>_cut</code>-Kopie angelegt)</span></label>
+    <div class="sys-btn-row" style="justify-content:flex-end;">
+      <button type="button" class="secondary sm" onclick="closeTrimModal()">Abbrechen</button>
+      <button type="button" class="primary sm" onclick="submitTrimModal()">Jetzt schneiden</button>
+    </div>
+  </div>
+</div>

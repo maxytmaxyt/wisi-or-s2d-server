@@ -1,40 +1,43 @@
 button,
 .btn-like {
-  background: var(--primary);
-  color: hsl(222, 30%, 8%);
-  border: 1px solid transparent;
+  background: linear-gradient(180deg, hsl(198, 92%, 56%), hsl(198, 88%, 48%));
+  box-shadow: inset 0 1px 0 hsla(0, 0%, 100%, 0.24), 0 2px 6px -1px rgba(0, 0, 0, 0.35);
+  color: hsl(220, 32%, 8%);
+  border: 1px solid hsla(198, 95%, 64%, 0.25);
   padding: 7px 13px;
   border-radius: var(--radius-sm);
   font-family: var(--font);
   font-size: 0.8rem;
   font-weight: 600;
+  letter-spacing: -0.005em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  user-select: none;
+  transition: transform 0.12s var(--ease-out), filter 0.15s ease, background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
-.btn-link {
-  text-decoration: none;
-  display: inline-flex;
-}
+.btn-link { text-decoration: none; display: inline-flex; }
 
 button:hover:not(:disabled),
 .btn-like:hover {
-  background: var(--primary-hover);
+  filter: brightness(1.07);
 }
 
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+button:active:not(:disabled),
+.btn-like:active {
+  transform: scale(0.975);
 }
+
+button:disabled { opacity: 0.48; cursor: not-allowed; }
 
 button.secondary,
 .btn-like.secondary {
   background: var(--input-bg);
+  box-shadow: var(--surface-highlight);
   color: var(--text);
   border-color: var(--border);
 }
@@ -43,36 +46,27 @@ button.secondary:hover:not(:disabled),
 .btn-like.secondary:hover {
   background: var(--card-hover);
   border-color: var(--border-strong);
+  filter: none;
 }
 
 button.danger {
-  background: var(--accent-danger);
+  background: linear-gradient(180deg, hsl(356, 80%, 58%), hsl(356, 78%, 49%));
+  border-color: hsla(356, 90%, 68%, 0.28);
   color: #fff;
 }
 
-button.danger:hover:not(:disabled) {
-  background: hsl(0, 78%, 50%);
-}
-
 button.success {
-  background: var(--accent);
-  color: hsl(222, 30%, 8%);
+  background: linear-gradient(180deg, hsl(154, 70%, 46%), hsl(154, 72%, 39%));
+  border-color: hsla(154, 80%, 58%, 0.28);
+  color: hsl(220, 32%, 7%);
 }
 
-button.success:hover:not(:disabled) {
-  background: hsl(152, 68%, 40%);
-}
-
-button.sm,
-.btn-like.sm {
-  padding: 5px 10px;
-  font-size: 0.75rem;
-}
+button.sm, .btn-like.sm { padding: 5px 11px; font-size: 0.75rem; border-radius: 7px; }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 4px 10px;
   border-radius: 99px;
   font-size: 0.73rem;
@@ -81,33 +75,41 @@ button.sm,
   color: var(--text-muted);
   border: 1px solid var(--border);
   white-space: nowrap;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.badge.connected, .badge.disconnected { position: relative; }
+.badge.connected::before, .badge.disconnected::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .badge.connected {
   background: var(--accent-soft);
-  color: hsl(152, 72%, 62%);
-  border-color: hsla(152, 68%, 46%, 0.35);
+  color: hsl(154, 76%, 64%);
+  border-color: hsla(154, 70%, 46%, 0.32);
 }
+.badge.connected::before { background: hsl(154, 78%, 54%); animation: pulseDot 2.4s ease-in-out infinite; }
 
 .badge.disconnected {
   background: var(--accent-danger-soft);
-  color: hsl(0, 84%, 72%);
-  border-color: hsla(0, 78%, 58%, 0.32);
+  color: hsl(356, 86%, 74%);
+  border-color: hsla(356, 80%, 58%, 0.3);
 }
+.badge.disconnected::before { background: hsl(356, 84%, 62%); }
+
+.badge-clickable { cursor: pointer; text-decoration: none; }
+.badge-clickable:hover { filter: brightness(1.12); }
 
 .tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.68rem;
-  padding: 2px 6px;
-  border-radius: 5px;
-  font-weight: 600;
-  white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 4px; font-size: 0.68rem;
+  padding: 2px 7px; border-radius: 6px; font-weight: 600; white-space: nowrap;
 }
-
-.tag.fta { background: var(--accent-soft); color: hsl(152, 72%, 62%); }
-.tag.enc { background: var(--accent-danger-soft); color: hsl(0, 84%, 72%); }
-.tag.tv, .tag.scheduled { background: var(--primary-soft); color: var(--primary); }
-.tag.radio { background: var(--accent-warn-soft); color: hsl(38, 95%, 65%); }
-.tag.neutral { background: hsla(215, 25%, 60%, 0.16); color: var(--text-muted); }
+.tag.fta { background: var(--accent-soft); color: hsl(154, 76%, 64%); }
+.tag.enc { background: var(--accent-danger-soft); color: hsl(356, 88%, 74%); }
+.tag.tv, .tag.scheduled { background: var(--primary-soft); color: hsl(198, 92%, 68%); }
+.tag.radio { background: var(--accent-warn-soft); color: hsl(36, 95%, 68%); }
+.tag.neutral { background: hsla(214, 24%, 62%, 0.14); color: var(--text-muted); }
