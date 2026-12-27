@@ -74,7 +74,7 @@ trap on_error ERR
 
 if [ "$DO_ROLLBACK" -eq 1 ]; then
     u_step "1/2" "Manueller Rollback auf vorherigen Commit"
-    PREV_SHA="$(git -C "$REPO_DIR" rev-parse HEAD@{1} 2>/dev/null || true)"
+    PREV_SHA="$(git -C "$REPO_DIR" rev-parse 'HEAD@{1}' 2>/dev/null || true)"
     [ -n "$PREV_SHA" ] || { u_err "Kein vorheriger Commit im Reflog gefunden."; exit 1; }
     rollback_to_commit "$REPO_DIR" "$PREV_SHA" "$BACKUP_DIR"
     verify_live_health "$PY_BIN" 25 || true

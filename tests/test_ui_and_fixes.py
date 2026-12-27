@@ -1017,6 +1017,83 @@ class BugfixRegressionTests(unittest.TestCase):
             self.assertNotIn(b"\r\n", raw, f"{script_path.name} darf kein CRLF enthalten")
             text = raw.decode("utf-8")
             self.assertLessEqual(len(text.splitlines()), 125, f"{script_path.name} zu lang")
+        checks_text = (root / "setup" / "lib" / "update_checks.sh").read_text(encoding="utf-8")
+        self.assertIn("LC_ALL=C comm -12", checks_text)
+        self.assertIn('merge --ff-only "origin/$branch"', checks_text)
+
+    def test_sync_repo_cleanly_locale_and_ff_merge(self) -> None:
+        import os
+        import subprocess
+        import tempfile
+
+        root = Path(__file__).resolve().parents[1]
+        checks_script = root / "setup" / "lib" / "update_checks.sh"
+        ui_script = root / "setup" / "lib" / "update_ui.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            bare = tmp_p / "origin.git"
+            work_up = tmp_p / "upstream"
+            local_repo = tmp_p / "local"
+
+            def _git(cmd: list[str], cwd: Path) -> None:
+                subprocess.run(["git", *cmd], cwd=cwd, check=True, capture_output=True, text=True)
+
+            _git(["init", "--bare", str(bare)], tmp_p)
+            _git(["clone", str(bare), str(work_up)], tmp_p)
+            _git(["config", "user.email", "test@example.com"], work_up)
+            _git(["config", "user.name", "Test"], work_up)
+            _git(["checkout", "-b", "main"], work_up)
+            (work_up / "alpha.txt").write_text("v1\n", encoding="utf-8")
+            (work_up / "README.md").write_text("v1\n", encoding="utf-8")
+            _git(["add", "."], work_up)
+            _git(["commit", "-m", "initial"], work_up)
+            _git(["push", "-u", "origin", "main"], work_up)
+            _git(["symbolic-ref", "HEAD", "refs/heads/main"], bare)
+
+            _git(["clone", str(bare), str(local_repo)], tmp_p)
+            _git(["config", "user.email", "test@example.com"], local_repo)
+            _git(["config", "user.name", "Test"], local_repo)
+
+            # Upstream bekommt neuen Commit mit gemischter Groß-/Kleinschreibung
+            (work_up / "Alpha_New.txt").write_text("new\n", encoding="utf-8")
+            (work_up / "z_file.txt").write_text("z\n", encoding="utf-8")
+            (work_up / "alpha.txt").write_text("v2\n", encoding="utf-8")
+            _git(["add", "."], work_up)
+            _git(["commit", "-m", "update"], work_up)
+            _git(["push", "origin", "main"], work_up)
+            expected_sha = subprocess.check_output(
+                ["git", "-C", str(work_up), "rev-parse", "HEAD"], text=True
+            ).strip()
+
+            # Lokal: kollidierende untracked Datei + gestagete Änderung + fetch
+            (local_repo / "Alpha_New.txt").write_text("stale\n", encoding="utf-8")
+            (local_repo / "README.md").write_text("dirty\n", encoding="utf-8")
+            _git(["add", "README.md"], local_repo)
+            _git(["fetch", "--prune", "origin"], local_repo)
+
+            env = os.environ.copy()
+            env["LC_ALL"] = "C.UTF-8"
+            proc = subprocess.run(
+                [
+                    "bash", "-euo", "pipefail", "-c",
+                    f'source "{ui_script}"; source "{checks_script}"; _init_colors; sync_repo_cleanly "{local_repo}" "main"',
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+            self.assertNotIn("nicht sortiert", proc.stderr)
+            self.assertNotIn("not in sorted order", proc.stderr)
+            head_sha = subprocess.check_output(
+                ["git", "-C", str(local_repo), "rev-parse", "HEAD"], text=True
+            ).strip()
+            self.assertEqual(head_sha, expected_sha)
+            self.assertEqual((local_repo / "Alpha_New.txt").read_text(encoding="utf-8"), "new\n")
+            self.assertEqual((local_repo / "README.md").read_text(encoding="utf-8"), "v1\n")
+            self.assertEqual((local_repo / "alpha.txt").read_text(encoding="utf-8"), "v2\n")
 
 
     def test_ios_direct_protocol_and_local_decrypt_project(self) -> None:

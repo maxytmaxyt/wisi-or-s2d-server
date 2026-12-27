@@ -67,6 +67,7 @@ print(int(bool(r.get("active"))), r.get("path") or "-", int(bool(v.get("streamin
     return 0
 }
 
+# shellcheck disable=SC2034
 fetch_and_preview_updates() {
     local repo="$1" branch="$2"
     u_info "Prüfe GitHub ($branch) auf neue Versionen..."
@@ -89,19 +90,26 @@ fetch_and_preview_updates() {
 }
 
 sync_repo_cleanly() {
-    local repo="$1" branch="$2" ufile=""
+    local repo="$1" branch="$2" ufile="" cur_branch=""
     while IFS= read -r ufile; do
         [ -n "$ufile" ] && rm -f "$repo/$ufile"
     done < <(
-        comm -12 \
+        LC_ALL=C comm -12 \
             <(git -C "$repo" ls-files --others --exclude-standard | LC_ALL=C sort -u) \
             <(git -C "$repo" ls-tree -r --name-only "origin/$branch" | LC_ALL=C sort -u)
     )
     if ! git -C "$repo" diff --quiet || ! git -C "$repo" diff --cached --quiet; then
         u_warn "Synchronisiere lokal überschriebene Dateien vor Git-Pull..."
-        git -C "$repo" checkout -- . >/dev/null
+        git -C "$repo" reset --hard HEAD >/dev/null
     fi
-    git -C "$repo" pull --ff-only origin "$branch" >/dev/null
+    cur_branch="$(git -C "$repo" symbolic-ref --short -q HEAD 2>/dev/null || true)"
+    if [ "$cur_branch" != "$branch" ]; then
+        git -C "$repo" checkout -B "$branch" >/dev/null 2>&1
+    fi
+    if ! git -C "$repo" merge --ff-only "origin/$branch" >/dev/null 2>&1; then
+        u_warn "Fast-Forward nicht möglich – synchronisiere hart auf origin/$branch..."
+        git -C "$repo" reset --hard "origin/$branch" >/dev/null
+    fi
     rm -f "$repo/.wisi_build_info.json"
     chmod +x "$repo"/*.sh "$repo"/setup/*.sh "$repo"/setup/lib/*.sh "$repo"/scripts/*.sh 2>/dev/null || true
 }

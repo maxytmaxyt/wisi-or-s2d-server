@@ -7,13 +7,12 @@ _init_colors() {
     if [ -t 1 ] && [ "${NO_COLOR:-0}" -eq 0 ] && command -v tput >/dev/null 2>&1; then
         C_RESET="$(tput sgr0 2>/dev/null || true)"
         C_BOLD="$(tput bold 2>/dev/null || true)"
-        C_DIM="$(tput dim 2>/dev/null || true)"
         C_CYAN="$(tput setaf 6 2>/dev/null || true)"
         C_GREEN="$(tput setaf 2 2>/dev/null || true)"
         C_YELLOW="$(tput setaf 3 2>/dev/null || true)"
         C_RED="$(tput setaf 1 2>/dev/null || true)"
     else
-        C_RESET=""; C_BOLD=""; C_DIM=""; C_CYAN=""; C_GREEN=""; C_YELLOW=""; C_RED=""
+        C_RESET=""; C_BOLD=""; C_CYAN=""; C_GREEN=""; C_YELLOW=""; C_RED=""
     fi
 }
 

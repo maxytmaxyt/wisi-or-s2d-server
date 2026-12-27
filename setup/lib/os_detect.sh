@@ -78,6 +78,7 @@ detect_os() {
     fi
 
     if [ -d /run/systemd/system ]; then
+        # shellcheck disable=SC2034
         HAS_SYSTEMD=1
     fi
 
