@@ -99,7 +99,13 @@ def verify_stream_token(token: str) -> bool:
 def _is_media_path(path: str) -> bool:
     return path.startswith(("/api/hls/", "/api/stream/", "/api/recordings/")) or path in (
         "/playlist.m3u",
+        "/playlist.m3u8",
         "/xmltv.xml",
+        "/epg.xml",
+        "/xmltv.xml.gz",
+        "/discover.json",
+        "/lineup_status.json",
+        "/lineup.json",
     )
 
 
@@ -152,7 +158,9 @@ class OptionalAuthMiddleware(BaseHTTPMiddleware):
         if not is_auth_enabled(self.settings_mgr):
             return await call_next(request)
         path = request.url.path
-        if path in _PUBLIC_PATHS or path.startswith("/static/"):
+        if path in _PUBLIC_PATHS or path.startswith(("/static/", "/api/logo/")):
+            return await call_next(request)
+        if path in ("/player_api.php", "/get.php", "/xmltv.php") or path.startswith(("/live/", "/movie/")):
             return await call_next(request)
         if path == "/api/power/resumed" and request.client and request.client.host in ("127.0.0.1", "::1"):
             return await call_next(request)

@@ -319,13 +319,28 @@ class DongleManager:
     def stop_scan(self) -> tuple[bool, str]:
         return self.scanner.stop_scan()
 
-    def generate_m3u(self, base_url: str, only_favorites: bool = False) -> str:
+    def generate_m3u(
+        self,
+        base_url: str,
+        only_favorites: bool = False,
+        *,
+        only_fta: bool = False,
+        channel_type: str = "all",
+        only_hd: bool = False,
+        stream_mode: str = "raw",
+        auth_query: str = "",
+    ) -> str:
         return generate_m3u_playlist(
             self.channels,
             self.services,
             base_url,
             favorites=self.ch_mgr.favorites,
             only_favorites=only_favorites,
+            only_fta=only_fta,
+            channel_type=channel_type,
+            only_hd=only_hd,
+            stream_mode=stream_mode,
+            auth_query=auth_query,
         )
 
     # -------------------------------------------------------------------------

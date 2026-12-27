@@ -12,6 +12,41 @@
     });
   };
 
+  window.copyText = function copyText(text, label = 'Kopiert') {
+    const value = String(text ?? '');
+    if (!value) return Promise.resolve(false);
+    const done = () => {
+      if (typeof showToast === 'function') showToast(label, 'success');
+      return true;
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+      return navigator.clipboard.writeText(value).then(done).catch(() => fallbackCopy(value, done));
+    }
+    return Promise.resolve(fallbackCopy(value, done));
+  };
+
+  function fallbackCopy(value, onOk) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) return onOk();
+    } catch (_) { /* ignore */ }
+    if (typeof showToast === 'function') showToast('Kopieren fehlgeschlagen', 'error');
+    return false;
+  }
+
+  window.copyIptvUrl = function copyIptvUrl(relPath, label = 'IPTV-URL kopiert') {
+    const full = /^https?:\/\//i.test(relPath) ? relPath : (location.origin + relPath);
+    return window.copyText(full, label);
+  };
+
   document.addEventListener('keydown', (e) => {
     const activeEl = document.activeElement;
     const tag = (activeEl?.tagName || '').toUpperCase();

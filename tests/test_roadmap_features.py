@@ -1553,6 +1553,170 @@ class RoadmapFeatureTests(unittest.TestCase):
         self.assertEqual(eng.stream_stats["elapsed"], 0.0)
         self.assertEqual(eng.stream_stats["kbps"], 0.0)
 
+    def test_iptv_m3u_xmltv_logos_xtream_and_hdhomerun(self) -> None:
+        import gzip
+        from wisi_s2d.web import scheduler
+        from wisi_s2d.web.iptv_compat import _vod_stream_id
+        from wisi_s2d.web.pages import render_page
+
+        orig_channels = list(manager.channels)
+        orig_favs = set(manager.ch_mgr.favorites)
+        orig_epg = dict(manager.ch_mgr.epg_data)
+        orig_pw = os.environ.get("WISI_UI_PASSWORD")
+        try:
+            ch_hd = Channel(101, 28106, 1, 11362, "H", 22000, 1, 'Das Erste "HD"', True, "TV")
+            ch_sd = Channel(102, 28006, 1, 11362, "H", 22000, 2, "ZDF SD", True, "TV")
+            ch_pay = Channel(103, 28007, 1, 11362, "H", 22000, 3, "Sky Cinema HD", False, "TV")
+            ch_rad = Channel(104, 28008, 1, 11362, "H", 22000, 4, "Bayern 3", True, "RADIO")
+            manager.channels = [ch_hd, ch_sd, ch_pay, ch_rad]
+            manager.ch_mgr.favorites = {101}
+            future_start = time.time() + 3600
+            ev_date = time.strftime("%Y-%m-%d", time.localtime(future_start))
+            ev_time = time.strftime("%H:%M", time.localtime(future_start))
+            manager.ch_mgr.epg_data = {
+                28106: [
+                    {"event_id": 1, "title": "Tagesschau", "date": ev_date, "time": ev_time, "duration": "00:15"},
+                    {"event_id": 1, "title": "Tagesschau", "date": ev_date, "time": ev_time, "duration": "00:15"},
+                ],
+            }
+
+            # M3U full attributes & escaping
+            st, hdrs, raw = _http_call("GET", "/playlist.m3u")
+            self.assertEqual(st, 200)
+            txt = raw.decode("utf-8")
+            self.assertIn('x-tvg-url="http://127.0.0.1:8888/xmltv.xml"', txt)
+            self.assertIn('url-tvg="http://127.0.0.1:8888/xmltv.xml"', txt)
+            self.assertIn('tvg-logo="http://127.0.0.1:8888/api/logo/101.png"', txt)
+            self.assertIn('radio="true"', txt)
+            self.assertIn("Das Erste 'HD'", txt)
+            self.assertNotIn('tvg-name="Das Erste "HD""', txt)
+            self.assertIn("inline", hdrs.get("content-disposition", ""))
+
+            # M3U filters
+            txt_fta = _http_call("GET", "/playlist.m3u?fta=1&type=tv")[2].decode("utf-8")
+            self.assertIn("ZDF SD", txt_fta)
+            self.assertNotIn("Sky Cinema HD", txt_fta)
+            self.assertNotIn("Bayern 3", txt_fta)
+
+            txt_rad = _http_call("GET", "/playlist.m3u?type=radio")[2].decode("utf-8")
+            self.assertIn("Bayern 3", txt_rad)
+            self.assertNotIn("ZDF SD", txt_rad)
+
+            txt_hd = _http_call("GET", "/playlist.m3u?hd=1")[2].decode("utf-8")
+            self.assertIn("Das Erste", txt_hd)
+            self.assertNotIn("ZDF SD", txt_hd)
+
+            txt_fav = _http_call("GET", "/playlist.m3u?fav=1")[2].decode("utf-8")
+            self.assertIn("Das Erste", txt_fav)
+            self.assertNotIn("ZDF SD", txt_fav)
+
+            st_m3u8, hdrs_m3u8, raw_m3u8 = _http_call("GET", "/playlist.m3u8?mode=hls&download=1")
+            self.assertEqual(st_m3u8, 200)
+            self.assertIn("mpegurl", hdrs_m3u8.get("content-type", ""))
+            self.assertIn("attachment", hdrs_m3u8.get("content-disposition", ""))
+            self.assertIn("/api/hls/101/index.m3u8", raw_m3u8.decode("utf-8"))
+
+            txt_raw = _http_call("GET", "/playlist.m3u?mode=raw")[2].decode("utf-8")
+            self.assertIn("/api/stream/101.ts?raw=1", txt_raw)
+
+            # XMLTV aliases, gzip & logo icons + deduplication
+            st_epg, _, raw_epg = _http_call("GET", "/epg.xml")
+            self.assertEqual(st_epg, 200)
+            epg_txt = raw_epg.decode("utf-8")
+            self.assertIn('<icon src="http://127.0.0.1:8888/api/logo/101.png" />', epg_txt)
+            self.assertEqual(epg_txt.count("Tagesschau"), 1)
+
+            st_gz, hdrs_gz, raw_gz = _http_call("GET", "/xmltv.xml.gz")
+            self.assertEqual(st_gz, 200)
+            self.assertIn("application/gzip", hdrs_gz.get("content-type", ""))
+            gz_txt = gzip.decompress(raw_gz).decode("utf-8")
+            self.assertIn('<icon src="http://127.0.0.1:8888/api/logo/101.png" />', gz_txt)
+
+            # PNG logo endpoint
+            st_logo, hdrs_logo, raw_logo = _http_call("GET", "/api/logo/101.png")
+            self.assertEqual(st_logo, 200)
+            self.assertEqual(hdrs_logo.get("content-type"), "image/png")
+            self.assertTrue(raw_logo.startswith(b"\x89PNG\r\n\x1a\n"))
+
+            # HEAD stream must NOT invoke manager.start_stream
+            with patch.object(manager, "start_stream") as start_mock:
+                st_head, _, raw_head = _http_call("HEAD", "/api/stream/101.ts")
+                self.assertEqual(st_head, 200)
+                self.assertEqual(raw_head, b"")
+                start_mock.assert_not_called()
+
+            # Xtream Codes API
+            st_p, _, raw_p = _http_call("GET", "/player_api.php?username=wisi&password=wisi")
+            self.assertEqual(st_p, 200)
+            self.assertEqual(json.loads(raw_p.decode())["user_info"]["auth"], 1)
+
+            cats = json.loads(_http_call("GET", "/player_api.php?username=wisi&password=wisi&action=get_live_categories")[2].decode())
+            self.assertTrue(any(c["category_name"] == "Favoriten" for c in cats))
+            streams = json.loads(_http_call("GET", "/player_api.php?username=wisi&password=wisi&action=get_live_streams")[2].decode())
+            self.assertEqual(len(streams), 4)
+            epg_short = json.loads(_http_call("GET", "/player_api.php?username=wisi&password=wisi&action=get_short_epg&stream_id=101")[2].decode())
+            self.assertEqual(len(epg_short["epg_listings"]), 1)
+
+            self.assertEqual(_http_call("GET", "/get.php?username=wisi&password=wisi&output=ts")[0], 200)
+            self.assertEqual(_http_call("GET", "/xmltv.php?username=wisi&password=wisi")[0], 200)
+
+            with patch.object(manager, "start_stream") as start_mock:
+                self.assertEqual(_http_call("HEAD", "/live/wisi/wisi/101.ts")[0], 200)
+                start_mock.assert_not_called()
+
+            with tempfile.TemporaryDirectory() as tmp:
+                rec_dir = Path(tmp)
+                rec_file = rec_dir / "Show_Test.ts"
+                rec_file.write_bytes(b"\x47" * 188)
+                with (
+                    patch.object(scheduler, "RECORDINGS_DIR", rec_dir),
+                    patch.object(manager.scheduler, "list_recordings", return_value=[{"filename": "Show_Test.ts", "rel_path": "Show_Test.ts", "is_mp4": False}]),
+                    patch.object(manager.scheduler, "resolve_recording_path", return_value=rec_file),
+                ):
+                    vods = json.loads(_http_call("GET", "/player_api.php?username=wisi&password=wisi&action=get_vod_streams")[2].decode())
+                    self.assertEqual(len(vods), 1)
+                    vid = _vod_stream_id("Show_Test.ts")
+                    st_vod, _, raw_vod = _http_call("GET", f"/movie/wisi/wisi/{vid}.ts")
+                    self.assertEqual(st_vod, 200)
+                    self.assertEqual(len(raw_vod), 188)
+
+            # Xtream auth rejection when WISI_UI_PASSWORD is active
+            os.environ["WISI_UI_PASSWORD"] = "iptvpass"
+            bad_auth = json.loads(_http_call("GET", "/player_api.php?username=wisi&password=wrong")[2].decode())
+            self.assertEqual(bad_auth["user_info"]["auth"], 0)
+            self.assertEqual(_http_call("GET", "/get.php?username=wisi&password=wrong")[0], 401)
+            self.assertEqual(_http_call("GET", "/xmltv.php?username=wisi&password=wrong")[0], 401)
+            self.assertEqual(_http_call("HEAD", "/live/wisi/wrong/101.ts")[0], 401)
+            self.assertEqual(_http_call("HEAD", "/movie/wisi/wrong/1.ts")[0], 401)
+            self.assertEqual(_http_call("GET", "/api/logo/101.png")[0], 200)
+            ok_auth = json.loads(_http_call("GET", "/player_api.php?username=wisi&password=iptvpass")[2].decode())
+            self.assertEqual(ok_auth["user_info"]["auth"], 1)
+            os.environ.pop("WISI_UI_PASSWORD", None)
+
+            # HDHomeRun endpoints
+            disc = json.loads(_http_call("GET", "/discover.json")[2].decode())
+            self.assertEqual(disc["FriendlyName"], "WISI OR S2D")
+            self.assertEqual(disc["LineupURL"], "http://127.0.0.1:8888/lineup.json")
+            lstat = json.loads(_http_call("GET", "/lineup_status.json")[2].decode())
+            self.assertEqual(lstat["Source"], "Satellite")
+            lineup = json.loads(_http_call("GET", "/lineup.json")[2].decode())
+            self.assertEqual(len(lineup), 2)
+            lineup_all = json.loads(_http_call("GET", "/lineup.json?all=1")[2].decode())
+            self.assertEqual(len(lineup_all), 4)
+
+            # System UI IPTV Hub
+            html_sys = render_page("system")
+            self.assertIn("iptvM3uUrl", html_sys)
+            self.assertIn("sys_iptv.js", html_sys)
+        finally:
+            manager.channels = orig_channels
+            manager.ch_mgr.favorites = orig_favs
+            manager.ch_mgr.epg_data = orig_epg
+            if orig_pw is None:
+                os.environ.pop("WISI_UI_PASSWORD", None)
+            else:
+                os.environ["WISI_UI_PASSWORD"] = orig_pw
+
 
 if __name__ == "__main__":
     unittest.main()

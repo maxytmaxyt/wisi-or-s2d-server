@@ -134,7 +134,23 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/satip/') || url.pathname === '/playlist.m3u' || url.pathname === '/metrics') {
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/satip/') ||
+    url.pathname.startsWith('/live/') ||
+    url.pathname.startsWith('/movie/') ||
+    url.pathname === '/playlist.m3u' ||
+    url.pathname === '/playlist.m3u8' ||
+    url.pathname === '/xmltv.xml' ||
+    url.pathname === '/xmltv.xml.gz' ||
+    url.pathname === '/epg.xml' ||
+    url.pathname === '/player_api.php' ||
+    url.pathname === '/get.php' ||
+    url.pathname === '/xmltv.php' ||
+    url.pathname === '/discover.json' ||
+    url.pathname.startsWith('/lineup') ||
+    url.pathname === '/metrics'
+  ) {
     return;
   }
   event.respondWith(

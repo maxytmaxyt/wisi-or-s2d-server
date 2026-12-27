@@ -1,0 +1,74 @@
+<div class="sys-panel" data-sys-tab="general">
+  <div class="channels-card">
+    <div class="card-header-row" style="flex-wrap:wrap;">
+      <div>
+        <h3>IPTV-Apps (M3U, XMLTV, Xtream &amp; HDHomeRun)</h3>
+        <p class="card-subtitle">Direkt nutzen mit TiviMate, Kodi, VLC, IPTV Smarters, UHF, iPlayTV, Televizo, Plex &amp; Jellyfin.</p>
+      </div>
+      <span class="tag ok mono">Zero-Config</span>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <div class="sys-group-label">M3U-Playlist Builder</div>
+        <div class="filter-pills" style="margin-bottom:8px;flex-wrap:wrap;">
+          <label class="filter-pill" style="cursor:pointer;"><input type="checkbox" id="iptvOnlyFta" checked onchange="updateIptvUrls()"> Nur freie</label>
+          <label class="filter-pill" style="cursor:pointer;"><input type="checkbox" id="iptvOnlyFav" onchange="updateIptvUrls()"> ★ Favoriten</label>
+          <label class="filter-pill" style="cursor:pointer;"><input type="checkbox" id="iptvOnlyTv" onchange="updateIptvUrls()"> Nur TV</label>
+          <label class="filter-pill" style="cursor:pointer;"><input type="checkbox" id="iptvOnlyHd" onchange="updateIptvUrls()"> Nur HD</label>
+        </div>
+        <div class="form-row" style="margin-bottom:8px;">
+          <div class="form-group" style="flex:1;">
+            <label for="iptvStreamMode">Stream-Modus</label>
+            <select id="iptvStreamMode" onchange="updateIptvUrls()">
+              <option value="raw">Original MPEG-TS (.ts, direkt)</option>
+              <option value="hls">Apple HLS (.m3u8, iOS/TV)</option>
+              <option value="auto">Auto-Remux (HEVC → Browser/App)</option>
+              <option value="transcode">Transcode (H.264/AAC)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="iptvM3uUrl">M3U-URL für deine IPTV-App</label>
+          <input type="text" id="iptvM3uUrl" class="mono" readonly onclick="this.select()">
+        </div>
+        <div class="sys-btn-row" style="margin-top:8px;">
+          <button type="button" class="primary sm" onclick="copyIptvField('iptvM3uUrl','M3U-URL kopiert')">URL kopieren</button>
+          <a id="iptvM3uDownload" href="/playlist.m3u?fta=1&download=1" download="wisi_channels.m3u" class="btn-link"><span class="btn-like secondary sm">M3U laden</span></a>
+          <button type="button" class="secondary sm" onclick="toggleIptvQr()">QR-Code</button>
+        </div>
+        <div id="iptvQrBox" class="is-hidden" style="margin-top:10px;text-align:center;">
+          <img id="iptvQrImg" alt="M3U QR-Code" style="width:156px;height:156px;border-radius:10px;background:#fff;padding:6px;">
+          <div class="item-row-sub" style="margin-top:4px;">Mit Handy-IPTV-App scannen oder Link öffnen</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sys-group-label">XMLTV-EPG &amp; App-Schnittstellen</div>
+        <div class="form-group">
+          <label for="iptvEpgUrl">XMLTV-EPG-URL (mit Senderlogos)</label>
+          <input type="text" id="iptvEpgUrl" class="mono" readonly onclick="this.select()">
+        </div>
+        <div class="sys-btn-row" style="margin-top:8px;margin-bottom:10px;">
+          <button type="button" class="secondary sm" onclick="copyIptvField('iptvEpgUrl','XMLTV-URL kopiert')">XMLTV kopieren</button>
+          <button type="button" class="secondary sm" onclick="copyIptvEpgGz()">Gzip (.gz) kopieren</button>
+          <a href="/xmltv.xml" target="_blank" class="btn-link"><span class="btn-like secondary sm">EPG öffnen</span></a>
+        </div>
+
+        <div class="sys-divider">
+          <div class="sys-group-label">Xtream Codes API (TiviMate, Smarters, UHF)</div>
+          <div class="form-group">
+            <label for="iptvXtreamHost">Server-URL</label>
+            <input type="text" id="iptvXtreamHost" class="mono" readonly onclick="this.select()">
+          </div>
+          <div class="item-row-sub" style="margin:6px 0 8px;">Benutzer: <code>wisi</code> · Passwort: <code>wisi</code> <em>(oder Server-Passwort falls aktiv)</em></div>
+          <div class="sys-btn-row">
+            <button type="button" class="secondary sm" onclick="copyIptvField('iptvXtreamHost','Xtream-URL kopiert')">Server kopieren</button>
+            <button type="button" class="secondary sm" onclick="copyText('wisi','Benutzername kopiert')">User kopieren</button>
+            <button type="button" class="secondary sm" onclick="copyIptvUrl('/lineup.json','HDHomeRun Lineup kopiert')">HDHomeRun URL</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

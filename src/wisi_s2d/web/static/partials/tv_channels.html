@@ -9,9 +9,12 @@
       <details class="tv-more-menu">
         <summary class="btn-like secondary sm">Export &#9662;</summary>
         <div class="tv-more-pop">
-          <a href="/playlist.m3u" target="_blank" download="wisi_channels.m3u" class="btn-link"><span class="btn-like secondary sm">M3U Playlist (Alle)</span></a>
-          <a href="/playlist.m3u?fav=1" target="_blank" download="wisi_favorites.m3u" class="btn-link"><span class="btn-like secondary sm">★ Favoriten M3U</span></a>
-          <a href="/xmltv.xml" target="_blank" download="wisi_epg.xml" class="btn-link"><span class="btn-like secondary sm">XMLTV EPG-Datei</span></a>
+          <button type="button" class="secondary sm" onclick="copyIptvUrl('/playlist.m3u?fta=1&type=tv','M3U-URL kopiert')">M3U-URL kopieren (Freie TV)</button>
+          <a href="/playlist.m3u?fta=1&type=tv&download=1" download="wisi_free_tv.m3u" class="btn-link"><span class="btn-like secondary sm">Freie TV M3U</span></a>
+          <a href="/playlist.m3u?download=1" download="wisi_channels.m3u" class="btn-link"><span class="btn-like secondary sm">Alle Sender M3U</span></a>
+          <a href="/playlist.m3u?fav=1&download=1" download="wisi_favorites.m3u" class="btn-link"><span class="btn-like secondary sm">★ Favoriten M3U</span></a>
+          <a href="/xmltv.xml" target="_blank" download="wisi_epg.xml" class="btn-link"><span class="btn-like secondary sm">XMLTV EPG</span></a>
+          <a href="/system" class="btn-link" onclick="try{localStorage.setItem('wisi_sys_tab','general');}catch(_){}"><span class="btn-like secondary sm">IPTV-Apps einrichten…</span></a>
         </div>
       </details>
     </div>

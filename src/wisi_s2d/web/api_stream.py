@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+import gzip
 from pathlib import Path
 import queue
 import shutil
 import time
+from urllib.parse import quote
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
@@ -17,7 +19,9 @@ from ..cli import discovery
 from ..core.models import Channel
 from ..protocol import protocol
 from ..tools.pcap_parser import analyze as pcap_analyze
+from .auth import is_auth_enabled, sign_stream_token
 from .log_buffer import ring_handler
+from .logos import render_channel_logo_png
 from .playlist import generate_xmltv
 from .scheduler import RECORDINGS_DIR
 from .state import manager
@@ -220,12 +224,25 @@ async def api_epg_refresh(request: Request) -> JSONResponse:
 
 
 async def api_stream_video(request: Request) -> Response:
-    """HTTP Live MPEG-TS Stream: Entschlüsselt TS-Pakete in Echtzeit und streamt sie an den Browser/VLC."""
-    prog_idx_str = str(request.path_params.get("prog_idx") or "")
+    """HTTP Live MPEG-TS Stream: Entschlüsselt TS-Pakete in Echtzeit und streamt sie an den Browser/VLC/IPTV."""
+    prog_idx_raw = str(request.path_params.get("prog_idx") or "").strip()
+    is_ts_path = prog_idx_raw.lower().endswith(".ts")
+    prog_idx_str = prog_idx_raw[:-3] if is_ts_path else prog_idx_raw
     try:
         prog_idx = int(prog_idx_str, 0)
     except (ValueError, TypeError):
         return Response("Ungültiger prog_idx", status_code=400)
+
+    stream_headers = {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Pragma": "no-cache",
+        "Expires": "0",
+        "Access-Control-Allow-Origin": "*",
+        "Content-Disposition": f'inline; filename="channel_{prog_idx}.ts"',
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.method == "HEAD":
+        return Response(b"", status_code=200, media_type="video/mp2t", headers=stream_headers)
 
     force_param = request.query_params.get("force", "0")
     if force_param != "1":
@@ -252,8 +269,14 @@ async def api_stream_video(request: Request) -> Response:
     client_q = manager.subscribe_client()
 
     ffmpeg_bin = find_ffmpeg()
-    raw_param = request.query_params.get("raw", "0")
-    transcode_param = request.query_params.get("transcode", "auto")
+    has_raw = "raw" in request.query_params
+    has_transcode = "transcode" in request.query_params
+    if is_ts_path and not has_raw and not has_transcode:
+        raw_param = "1"
+        transcode_param = "0"
+    else:
+        raw_param = request.query_params.get("raw", "0")
+        transcode_param = request.query_params.get("transcode", "auto")
     try:
         audio_idx = max(0, min(7, int(request.query_params.get("audio", "0"))))
     except (ValueError, TypeError):
@@ -313,12 +336,7 @@ async def api_stream_video(request: Request) -> Response:
     return StreamingResponse(
         output_gen,
         media_type="video/mp2t",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-            "Access-Control-Allow-Origin": "*",
-        },
+        headers=stream_headers,
     )
 
 
@@ -363,22 +381,63 @@ async def api_logs(request: Request) -> JSONResponse:
     return JSONResponse({"success": True, "lines": ring_handler.get_lines(limit=limit)})
 
 
+def _extract_auth_query(request: Request) -> str:
+    st_tok = request.query_params.get("st", "").strip()
+    if st_tok:
+        return f"st={quote(st_tok, safe='')}"
+    api_tok = request.query_params.get("token", "").strip()
+    if api_tok:
+        return f"token={quote(api_tok, safe='')}"
+    if is_auth_enabled(manager.settings_mgr):
+        return f"st={quote(sign_stream_token(), safe='')}"
+    return ""
+
+
 async def api_playlist_m3u(request: Request) -> Response:
-    """Generiert eine vollständige M3U-Playlist (oder mit ?fav=1 nur Favoriten)."""
+    """Generiert eine vollständige M3U-/M3U8-Playlist inkl. Filtern, Modi & Logos."""
     base_url = str(request.base_url)
-    only_fav = request.query_params.get("fav", "").lower() in ("1", "true", "yes")
-    m3u_text = manager.generate_m3u(base_url, only_favorites=only_fav)
-    filename = "wisi_favorites.m3u" if only_fav else "wisi_channels.m3u"
+    qp = request.query_params
+    only_fav = qp.get("fav", "").lower() in ("1", "true", "yes")
+    only_fta = qp.get("fta", "").lower() in ("1", "true", "yes")
+    only_hd = qp.get("hd", "").lower() in ("1", "true", "yes")
+    ch_type = qp.get("type", "all").strip().lower()
+    if ch_type not in ("all", "tv", "radio"):
+        ch_type = "all"
+    stream_mode = qp.get("mode", "raw").strip().lower()
+    if stream_mode not in ("raw", "hls", "auto", "transcode"):
+        stream_mode = "raw"
+    download = qp.get("download", "").lower() in ("1", "true", "yes")
+    is_m3u8 = request.url.path.lower().endswith(".m3u8")
+
+    auth_query = _extract_auth_query(request)
+    m3u_text = manager.generate_m3u(
+        base_url,
+        only_favorites=only_fav,
+        only_fta=only_fta,
+        channel_type=ch_type,
+        only_hd=only_hd,
+        stream_mode=stream_mode,
+        auth_query=auth_query,
+    )
+    ext = "m3u8" if is_m3u8 else "m3u"
+    filename = f"wisi_favorites.{ext}" if only_fav else (f"wisi_fta.{ext}" if only_fta else f"wisi_channels.{ext}")
+    disp = "attachment" if download else "inline"
+    mime = "application/vnd.apple.mpegurl; charset=utf-8" if is_m3u8 else "audio/x-mpegurl; charset=utf-8"
     return Response(
-        m3u_text,
-        media_type="application/x-mpegurl",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        b"" if request.method == "HEAD" else m3u_text.encode("utf-8"),
+        media_type=mime,
+        headers={
+            "Content-Disposition": f'{disp}; filename="{filename}"',
+            "Cache-Control": "no-cache",
+            "Access-Control-Allow-Origin": "*",
+        },
     )
 
 
 async def api_xmltv(request: Request) -> Response:
-    """Generiert standardkonformes XMLTV-EPG (/xmltv.xml) für VLC, Kodi, TiviMate & Apple TV."""
+    """Generiert standardkonformes XMLTV-EPG (/xmltv.xml, /epg.xml, /xmltv.xml.gz)."""
     only_fav = request.query_params.get("fav", "").lower() in ("1", "true", "yes")
+    base_url = str(request.base_url)
     with manager.ch_mgr._epg_lock:
         desc_copy = dict(manager.ch_mgr._epg_desc_cache)
     xml_text = await asyncio.to_thread(
@@ -389,11 +448,58 @@ async def api_xmltv(request: Request) -> Response:
         favorites=manager.ch_mgr.favorites,
         only_favorites=only_fav,
         desc_cache=desc_copy,
+        base_url=base_url,
     )
+    if request.url.path.lower().endswith(".gz"):
+        payload = b"" if request.method == "HEAD" else gzip.compress(xml_text.encode("utf-8"), compresslevel=6)
+        return Response(
+            payload,
+            media_type="application/gzip",
+            headers={
+                "Content-Disposition": 'inline; filename="wisi_epg.xml.gz"',
+                "Cache-Control": "public, max-age=300",
+                "Access-Control-Allow-Origin": "*",
+            },
+        )
     return Response(
-        xml_text,
+        b"" if request.method == "HEAD" else xml_text.encode("utf-8"),
         media_type="application/xml; charset=utf-8",
-        headers={"Content-Disposition": 'inline; filename="wisi_epg.xml"'},
+        headers={
+            "Content-Disposition": 'inline; filename="wisi_epg.xml"',
+            "Cache-Control": "public, max-age=300",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
+async def api_channel_logo(request: Request) -> Response:
+    """Liefert ein generiertes PNG-Senderlogo für M3U/XMLTV/Xtream Codes."""
+    raw_spec = str(request.path_params.get("prog_spec") or "").strip()
+    if raw_spec.lower().endswith(".png"):
+        raw_spec = raw_spec[:-4]
+    try:
+        prog_idx = int(raw_spec, 0)
+    except (ValueError, TypeError):
+        return Response("Ungültige Logo-ID", status_code=400)
+
+    ch = next((c for c in manager.channels if c.prog_idx == prog_idx), None)
+    if ch is not None:
+        name, is_radio = ch.name, ch.is_radio
+    else:
+        svc = next((s for s in manager.services if s.prog_idx == prog_idx), None)
+        name = svc.name if svc is not None else f"CH {prog_idx % 1000}"
+        is_radio = svc.is_radio if svc is not None else False
+
+    up = name.upper()
+    is_hd = (not is_radio) and ("HD" in up or "UHD" in up)
+    png_bytes = b"" if request.method == "HEAD" else render_channel_logo_png(name, is_radio=is_radio, is_hd=is_hd, size=128)
+    return Response(
+        png_bytes,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "Access-Control-Allow-Origin": "*",
+        },
     )
 
 

@@ -95,6 +95,7 @@ from .api_record import (
     api_tuner_tune,
 )
 from .api_stream import (
+    api_channel_logo,
     api_channels,
     api_channels_refresh,
     api_connect,
@@ -115,6 +116,16 @@ from .api_stream import (
     api_xmltv,
 )
 from .auth import OptionalAuthMiddleware
+from .iptv_compat import (
+    api_hdhr_discover,
+    api_hdhr_lineup,
+    api_hdhr_lineup_status,
+    api_xtream_get_m3u,
+    api_xtream_live_stream,
+    api_xtream_player,
+    api_xtream_vod_stream,
+    api_xtream_xmltv,
+)
 from .log_buffer import install_ring_handler
 from .pages import page_epg, page_recordings, page_system, page_tuner, page_tv, render_page
 from .state import STATIC_DIR, manager
@@ -158,8 +169,20 @@ routes = [
     Route("/.well-known/apple-app-site-association", endpoint=api_aasa, methods=["GET"]),
     Route("/metrics", endpoint=api_metrics, methods=["GET"]),
     Route("/satip/desc.xml", endpoint=api_satip_desc_xml, methods=["GET"]),
-    Route("/playlist.m3u", endpoint=api_playlist_m3u, methods=["GET"]),
-    Route("/xmltv.xml", endpoint=api_xmltv, methods=["GET"]),
+    Route("/playlist.m3u", endpoint=api_playlist_m3u, methods=["GET", "HEAD"]),
+    Route("/playlist.m3u8", endpoint=api_playlist_m3u, methods=["GET", "HEAD"]),
+    Route("/xmltv.xml", endpoint=api_xmltv, methods=["GET", "HEAD"]),
+    Route("/epg.xml", endpoint=api_xmltv, methods=["GET", "HEAD"]),
+    Route("/xmltv.xml.gz", endpoint=api_xmltv, methods=["GET", "HEAD"]),
+    Route("/player_api.php", endpoint=api_xtream_player, methods=["GET", "POST"]),
+    Route("/get.php", endpoint=api_xtream_get_m3u, methods=["GET", "HEAD"]),
+    Route("/xmltv.php", endpoint=api_xtream_xmltv, methods=["GET", "HEAD"]),
+    Route("/live/{username}/{password}/{stream_spec}", endpoint=api_xtream_live_stream, methods=["GET", "HEAD"]),
+    Route("/movie/{username}/{password}/{vod_spec}", endpoint=api_xtream_vod_stream, methods=["GET", "HEAD"]),
+    Route("/discover.json", endpoint=api_hdhr_discover, methods=["GET", "HEAD"]),
+    Route("/lineup_status.json", endpoint=api_hdhr_lineup_status, methods=["GET", "HEAD"]),
+    Route("/lineup.json", endpoint=api_hdhr_lineup, methods=["GET", "HEAD"]),
+    Route("/api/logo/{prog_spec}", endpoint=api_channel_logo, methods=["GET", "HEAD"]),
     Route("/api/status", endpoint=api_status, methods=["GET"]),
     Route("/api/connect", endpoint=api_connect, methods=["POST"]),
     Route("/api/disconnect", endpoint=api_disconnect, methods=["POST"]),
@@ -199,7 +222,7 @@ routes = [
     Route("/api/auth/stream-token", endpoint=api_auth_stream_token, methods=["GET"]),
     Route("/api/qr", endpoint=api_qr_svg, methods=["GET"]),
     Route("/api/stream/stop", endpoint=api_stream_stop, methods=["POST"]),
-    Route("/api/stream/{prog_idx}", endpoint=api_stream_video, methods=["GET"]),
+    Route("/api/stream/{prog_idx}", endpoint=api_stream_video, methods=["GET", "HEAD"]),
     Route("/api/hls/{prog_idx}/index.m3u8", endpoint=api_hls_live_playlist, methods=["GET"]),
     Route("/api/hls/{prog_idx}/{segment}", endpoint=api_hls_live_segment, methods=["GET"]),
     Route("/api/record/start", endpoint=api_record_start, methods=["POST"]),

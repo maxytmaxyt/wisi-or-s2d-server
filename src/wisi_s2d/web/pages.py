@@ -53,7 +53,7 @@ _PAGE_CONFIG: dict[str, dict[str, object]] = {
     "system": {
         "title": "WISI OR S2D – Einstellungen & System",
         "css": (*_BASE_CSS, "forms.css", "system.css"),
-        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_priority.js", "sys_power.js", "sys_zip_upload.js"),
+        "js": (*_BASE_JS, "system.js", "system_admin.js", "sys_iptv.js", "sys_priority.js", "sys_power.js", "sys_zip_upload.js"),
     },
 }
 
@@ -83,6 +83,7 @@ def render_page(page_key: str) -> str:
         content = content.replace("{{REC_STORAGE_PANEL}}", _read_tpl("partials/rec_storage.html"))
     elif page_key == "system":
         content = content.replace("{{SYS_CONTROLS}}", _read_tpl("partials/sys_controls.html"))
+        content = content.replace("{{SYS_IPTV}}", _read_tpl("partials/sys_iptv.html"))
         content = content.replace("{{SYS_PRIORITY_NOTIFY}}", _read_tpl("partials/sys_priority_notify.html"))
         content = content.replace("{{SYS_POWER}}", _read_tpl("partials/sys_power.html"))
 

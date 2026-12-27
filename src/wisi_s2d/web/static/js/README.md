@@ -7,4 +7,4 @@ Aufgeteilt in gemeinsame Basismodule und seitenbezogene Skripte (`<= 120` Zeilen
 - **EPG (`/epg`):** `epg.js`, `epg_timeline.js`, `epg_schedule.js`, `epg_detail.js`
 - **Tuner (`/tuner`):** `tuner.js`
 - **Aufnahmen (`/recordings`):** `recordings.js`, `recordings_media.js`, `rec_storage.js`, `rec_usb.js`, `timers.js`, `auto_timers.js`
-- **System (`/system`):** `system.js`, `system_admin.js`, `sys_priority.js`, `sys_power.js`, `sys_zip_upload.js`
+- **System (`/system`):** `system.js`, `system_admin.js`, `sys_iptv.js`, `sys_priority.js`, `sys_power.js`, `sys_zip_upload.js`

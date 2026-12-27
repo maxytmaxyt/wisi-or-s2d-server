@@ -26,9 +26,11 @@ Starlette-Backend für Web-Dashboard, Multi-Client-HTTP-Streaming, Aufnahmen, Ti
 | [`auth.py`](auth.py) | `OptionalAuthMiddleware` – Optionaler Passwort-/Token-Schutz (standardmäßig deaktiviert) |
 | [`telemetry.py`](telemetry.py) | `render_prometheus_metrics()` – Prometheus Exposition (`GET /metrics`) |
 | [`scanner.py`](scanner.py) | `TunerScanner` – Transponder-Tuning & Hintergrund-Sendersuchlauf |
-| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` & `generate_xmltv()` – M3U- (`x-tvg-url`, `?fav=1`) & XMLTV-Export |
+| [`playlist.py`](playlist.py) | `generate_m3u_playlist()` & `generate_xmltv()` – M3U- (`?fta=1`, `?fav=1`, `?type=`, `?hd=1`, `?mode=`) & XMLTV-Export mit Logos |
+| [`logos.py`](logos.py) | `render_channel_logo_png()` – reiner Stdlib-PNG-Senderlogo-Generator (`/api/logo/{prog_idx}.png`) |
+| [`iptv_compat.py`](iptv_compat.py) | Xtream Codes API (`/player_api.php`, `/get.php`, `/xmltv.php`, `/live/`, `/movie/`) & HDHomeRun (`/discover.json`, `/lineup.json`) |
 | [`log_buffer.py`](log_buffer.py) | `RingLogHandler` – In-Memory-Logpuffer für `/api/logs` |
-| [`api_stream.py`](api_stream.py) | REST: Status, Verbindung, Discovery, Info, Kanäle, EPG, Stream, Favoriten, Logs |
+| [`api_stream.py`](api_stream.py) | REST: Status, Verbindung, Discovery, Info, Kanäle, EPG, Stream (`GET`/`HEAD`/`.ts`), Logos, Playlists, Favoriten, Logs |
 | [`api_record.py`](api_record.py) | REST: Aufnahmen, Timer, Timeshift-Save, Tuner & Suchlauf |
 | [`api_admin.py`](api_admin.py) | REST: EPG-Details, Bouquets, Auto-Timer, Settings, Proxy-Steuerung, SAT>IP, Update, Auth & `/metrics` |
 | [`static/`](static/) | Modulare Frontend-Unterseiten, Styles & Skripte ([`static/README.md`](static/README.md)) |
