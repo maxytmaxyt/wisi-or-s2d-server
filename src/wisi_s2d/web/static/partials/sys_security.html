@@ -1,0 +1,49 @@
+<div class="sys-panel" data-sys-tab="general">
+  <div class="channels-card">
+    <div class="card-header-row" style="flex-wrap:wrap;">
+      <div>
+        <h3>Fernzugriff &amp; Sicherheit (Port :8443 / MyFRITZ!)</h3>
+        <p class="card-subtitle">Schütze den Server vor einer Portfreigabe mit Passwort, Brute-Force-Sperre &amp; passendem HTTPS-Zertifikat.</p>
+      </div>
+      <span id="secAuthBadge" class="tag warn mono">Prüfe…</span>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <div class="sys-group-label">Anmeldeschutz (Web-UI &amp; Xtream Codes)</div>
+        <div class="form-row">
+          <div class="form-group" style="flex:1;">
+            <label for="sysUiPassword">Neues Server-Passwort</label>
+            <input type="password" id="sysUiPassword" placeholder="Starkes Passwort (mind. 8 Zeichen)" autocomplete="new-password">
+          </div>
+        </div>
+        <div class="sys-btn-row" style="margin-top:8px;">
+          <button type="button" class="primary sm" onclick="saveSysPassword()">Passwort speichern</button>
+          <button type="button" class="danger sm" onclick="disableSysPassword()">Passwort entfernen</button>
+        </div>
+        <div class="form-group" style="margin-top:10px;">
+          <label for="sysApiToken">API-Token (für M3U-/EPG-Links mit aktivem Schutz)</label>
+          <div class="form-row">
+            <input type="text" id="sysApiToken" class="mono" style="flex:1;" readonly placeholder="Aktiv nach Passwort-Vergabe">
+            <button type="button" class="secondary sm" onclick="copyIptvField('sysApiToken','API-Token kopiert')">Kopieren</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sys-group-label">Externe HTTPS-Domain im TLS-Zertifikat (SAN)</div>
+        <div class="form-group">
+          <label for="sysExternalHost">MyFRITZ!- oder DynDNS-Host</label>
+          <input type="text" id="sysExternalHost" class="mono" placeholder="z. B. debian.xxxx.myfritz.net">
+        </div>
+        <div class="sys-btn-row" style="margin-top:8px;">
+          <button type="button" class="primary sm" onclick="saveExternalHttpsHost()">Domain speichern &amp; Zertifikat erneuern</button>
+        </div>
+        <p class="item-row-sub" style="margin-top:10px;">
+          In der FRITZ!Box nur <strong>TCP :8443</strong> freigeben — <strong>niemals</strong> <code>:8802</code>, <code>:8800</code> (App-Proxy) oder <code>:554</code> (SAT&gt;IP).
+          Login-Rate-Limit (Sperre nach 8 Fehlversuchen), HSTS &amp; Sicherheits-Header sind automatisch aktiv.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>

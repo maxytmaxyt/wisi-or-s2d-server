@@ -33,7 +33,14 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from ..core.models import Channel
 from .api_admin import api_hls_live_playlist
 from .api_stream import api_stream_video, api_xmltv
-from .auth import check_credentials, is_auth_enabled, sign_stream_token, verify_stream_token
+from .auth import (
+    check_credentials,
+    get_client_ip,
+    is_auth_enabled,
+    login_limiter,
+    sign_stream_token,
+    verify_stream_token,
+)
 from .channels_mgr import _parse_event_window
 from .playlist import _fallback_channels, classify_channel_group, generate_m3u_playlist
 from .scheduler import RECORDINGS_DIR
@@ -69,6 +76,19 @@ def _check_xtream_auth(password: str) -> bool:
     if expected_tok and hmac.compare_digest(password, expected_tok):
         return True
     return verify_stream_token(password)
+
+
+def _check_xtream_access(request: Request, password: str) -> tuple[bool, int]:
+    if not is_auth_enabled(manager.settings_mgr):
+        return True, 0
+    ip = get_client_ip(request)
+    wait = login_limiter.retry_after(ip)
+    if wait > 0:
+        return False, wait
+    if _check_xtream_auth(password):
+        login_limiter.record_success(ip)
+        return True, 0
+    return False, login_limiter.record_failure(ip)
 
 
 async def _read_xtream_params(request: Request) -> dict[str, str]:
@@ -218,7 +238,14 @@ async def api_xtream_player(request: Request) -> JSONResponse:
     params = await _read_xtream_params(request)
     username = params.get("username", "").strip()
     password = params.get("password", "").strip()
-    if not _check_xtream_auth(password):
+    allowed, wait = _check_xtream_access(request, password)
+    if not allowed:
+        if wait > 0:
+            return JSONResponse(
+                {"user_info": {"auth": 0}, "message": f"Zu viele Fehlversuche ({wait}s)"},
+                status_code=429,
+                headers={"Retry-After": str(wait)},
+            )
         return JSONResponse({"user_info": {"auth": 0}})
 
     action = params.get("action", "").strip()
@@ -291,7 +318,10 @@ async def api_xtream_get_m3u(request: Request) -> Response:
     """Xtream Codes /get.php M3U-Export."""
     qp = request.query_params
     password = qp.get("password", "").strip()
-    if not _check_xtream_auth(password):
+    allowed, wait = _check_xtream_access(request, password)
+    if not allowed:
+        if wait > 0:
+            return Response("Too Many Requests", status_code=429, headers={"Retry-After": str(wait)})
         return Response("Unauthorized", status_code=401)
     output_fmt = qp.get("output", "ts").strip().lower()
     stream_mode = "hls" if output_fmt in ("hls", "m3u8") else "raw"
@@ -318,7 +348,10 @@ async def api_xtream_get_m3u(request: Request) -> Response:
 async def api_xtream_xmltv(request: Request) -> Response:
     """Xtream Codes /xmltv.php EPG-Export."""
     password = request.query_params.get("password", "").strip()
-    if not _check_xtream_auth(password):
+    allowed, wait = _check_xtream_access(request, password)
+    if not allowed:
+        if wait > 0:
+            return Response("Too Many Requests", status_code=429, headers={"Retry-After": str(wait)})
         return Response("Unauthorized", status_code=401)
     return await api_xmltv(request)
 
@@ -326,7 +359,10 @@ async def api_xtream_xmltv(request: Request) -> Response:
 async def api_xtream_live_stream(request: Request) -> Response:
     """Xtream Codes /live/{username}/{password}/{stream_spec} (.ts / .m3u8)."""
     password = str(request.path_params.get("password") or "").strip()
-    if not _check_xtream_auth(password):
+    allowed, wait = _check_xtream_access(request, password)
+    if not allowed:
+        if wait > 0:
+            return Response("Too Many Requests", status_code=429, headers={"Retry-After": str(wait)})
         return Response("Unauthorized", status_code=401)
     spec = str(request.path_params.get("stream_spec") or "").strip()
     new_scope = dict(request.scope)
@@ -344,7 +380,10 @@ async def api_xtream_live_stream(request: Request) -> Response:
 async def api_xtream_vod_stream(request: Request) -> Response:
     """Xtream Codes /movie/{username}/{password}/{vod_spec} (Aufnahme-Wiedergabe)."""
     password = str(request.path_params.get("password") or "").strip()
-    if not _check_xtream_auth(password):
+    allowed, wait = _check_xtream_access(request, password)
+    if not allowed:
+        if wait > 0:
+            return Response("Too Many Requests", status_code=429, headers={"Retry-After": str(wait)})
         return Response("Unauthorized", status_code=401)
     spec = str(request.path_params.get("vod_spec") or "").strip()
     id_str = spec.split(".", 1)[0]

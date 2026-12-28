@@ -301,6 +301,12 @@ class StreamEngine:
             log.error("Streaming-Thread-Fehler: %s", e)
         finally:
             self.stream_stats["is_streaming"] = False
+            with self.stream_clients_lock:
+                for q in list(self.stream_clients):
+                    try:
+                        q.put_nowait(b"")
+                    except Exception:
+                        pass
 
     def subscribe_client(self) -> queue.Queue[bytes]:
         q: queue.Queue[bytes] = queue.Queue(maxsize=300)

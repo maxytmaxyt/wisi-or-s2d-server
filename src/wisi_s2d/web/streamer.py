@@ -6,11 +6,13 @@ DongleManager – Verwaltet TCP/UDP-Verbindungen, Senderliste, EPG, Tuner-Suchla
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 from pathlib import Path
 import queue
 import socket
 import threading
+import time
 from typing import Any
 
 from ..protocol.keepalive import _keepalive_worker
@@ -76,11 +78,24 @@ class DongleManager:
         self.satip_server: SatIpServer | None = None
         self.https_enabled: bool = False
         self.https_port: int = 0
+        self.started_at: float = time.time()
+        self._https_reload_cb: Callable[[], bool] | None = None
+
+    def reload_https(self) -> bool:
+        cb = self._https_reload_cb
+        if cb is None:
+            return False
+        try:
+            return bool(cb())
+        except Exception as exc:
+            log.warning("HTTPS-Reload fehlgeschlagen: %s", exc)
+            return False
 
     def get_https_status(self) -> dict[str, Any]:
         return {
             "enabled": self.https_enabled,
             "port": self.https_port,
+            "external_host": self.settings_mgr.settings.external_host,
         }
 
     def start_dongle_proxy(self, bind_host: str = "0.0.0.0") -> bool:

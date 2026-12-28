@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import html
 import os
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,7 @@ _PUBLIC_PATHS = {
     "/login",
     "/api/auth/login",
     "/api/auth/status",
+    "/api/health",
     "/manifest.webmanifest",
     "/clip/manifest.webmanifest",
     "/sw.js",
@@ -147,6 +149,97 @@ def render_login_page(error: str = "") -> str:
     )
 
 
+class LoginRateLimiter:
+    """Thread-sicherer Brute-Force-Schutz pro Client-IP (ohne X-Forwarded-For)."""
+
+    def __init__(
+        self,
+        max_failures: int = 8,
+        window_sec: float = 300.0,
+        lock_sec: float = 300.0,
+        max_entries: int = 1024,
+    ) -> None:
+        self.max_failures = max_failures
+        self.window_sec = window_sec
+        self.lock_sec = lock_sec
+        self.max_entries = max_entries
+        self._lock = threading.Lock()
+        self._failures: dict[str, list[float]] = {}
+        self._locked_until: dict[str, float] = {}
+
+    def _prune(self, now: float) -> None:
+        expired_locks = [ip for ip, until in self._locked_until.items() if until <= now]
+        for ip in expired_locks:
+            self._locked_until.pop(ip, None)
+        cutoff = now - self.window_sec
+        stale_ips = []
+        for ip, ts_list in self._failures.items():
+            kept = [t for t in ts_list if t > cutoff]
+            if kept:
+                self._failures[ip] = kept
+            else:
+                stale_ips.append(ip)
+        for ip in stale_ips:
+            self._failures.pop(ip, None)
+        if len(self._failures) > self.max_entries:
+            excess = len(self._failures) - self.max_entries
+            for ip in list(self._failures.keys())[:excess]:
+                self._failures.pop(ip, None)
+        if len(self._locked_until) > self.max_entries:
+            excess = len(self._locked_until) - self.max_entries
+            for ip in list(self._locked_until.keys())[:excess]:
+                self._locked_until.pop(ip, None)
+
+    def retry_after(self, ip: str) -> int:
+        now = time.monotonic()
+        with self._lock:
+            until = self._locked_until.get(ip, 0.0)
+            if until <= now:
+                self._locked_until.pop(ip, None)
+                return 0
+            return max(1, int(until - now + 0.999))
+
+    def record_failure(self, ip: str) -> int:
+        now = time.monotonic()
+        cutoff = now - self.window_sec
+        with self._lock:
+            self._prune(now)
+            ts_list = [t for t in self._failures.get(ip, []) if t > cutoff]
+            ts_list.append(now)
+            self._failures[ip] = ts_list
+            if len(ts_list) >= self.max_failures:
+                self._locked_until[ip] = now + self.lock_sec
+                return max(1, int(self.lock_sec))
+            return 0
+
+    def record_success(self, ip: str) -> None:
+        with self._lock:
+            self._failures.pop(ip, None)
+            self._locked_until.pop(ip, None)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._failures.clear()
+            self._locked_until.clear()
+
+
+login_limiter = LoginRateLimiter()
+
+
+def get_client_ip(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
+def _apply_security_headers(response: Response, is_https: bool) -> Response:
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if is_https:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
+    return response
+
+
 class OptionalAuthMiddleware(BaseHTTPMiddleware):
     """Lässt alle Anfragen durch, außer ein Passwort wurde konfiguriert."""
 
@@ -155,20 +248,22 @@ class OptionalAuthMiddleware(BaseHTTPMiddleware):
         self.settings_mgr = settings_mgr
 
     async def dispatch(self, request: Request, call_next) -> Response:
+        is_https = request.url.scheme == "https"
         if not is_auth_enabled(self.settings_mgr):
-            return await call_next(request)
+            return _apply_security_headers(await call_next(request), is_https)
         path = request.url.path
         if path in _PUBLIC_PATHS or path.startswith(("/static/", "/api/logo/")):
-            return await call_next(request)
+            return _apply_security_headers(await call_next(request), is_https)
         if path in ("/player_api.php", "/get.php", "/xmltv.php") or path.startswith(("/live/", "/movie/")):
-            return await call_next(request)
+            return _apply_security_headers(await call_next(request), is_https)
         if path == "/api/power/resumed" and request.client and request.client.host in ("127.0.0.1", "::1"):
-            return await call_next(request)
+            return _apply_security_headers(await call_next(request), is_https)
         cookie = request.cookies.get(COOKIE_NAME, "")
         if verify_session_cookie(cookie) or _has_valid_api_token(request, self.settings_mgr):
-            return await call_next(request)
+            return _apply_security_headers(await call_next(request), is_https)
         if _is_media_path(path) and verify_stream_token(request.query_params.get("st", "")):
-            return await call_next(request)
+            return _apply_security_headers(await call_next(request), is_https)
         if path.startswith("/api/") or path == "/metrics":
-            return JSONResponse({"success": False, "message": "Authentifizierung erforderlich"}, status_code=401)
-        return RedirectResponse(url="/login", status_code=302)
+            resp: Response = JSONResponse({"success": False, "message": "Authentifizierung erforderlich"}, status_code=401)
+            return _apply_security_headers(resp, is_https)
+        return _apply_security_headers(RedirectResponse(url="/login", status_code=302), is_https)

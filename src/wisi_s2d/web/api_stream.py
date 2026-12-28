@@ -318,6 +318,7 @@ async def api_stream_video(request: Request) -> Response:
         manager.engine.stream_stats["pipeline"] = "Direct (Raw TS)"
 
         async def stream_generator() -> AsyncIterator[bytes]:
+            dead_since: float | None = None
             try:
                 while True:
                     if await request.is_disconnected():
@@ -326,8 +327,17 @@ async def api_stream_video(request: Request) -> Response:
                         chunk = await asyncio.to_thread(client_q.get, timeout=0.5)
                         if not chunk:
                             break
+                        dead_since = None
                         yield chunk
                     except queue.Empty:
+                        if manager.stream_thread and manager.stream_thread.is_alive():
+                            dead_since = None
+                        else:
+                            now_m = time.monotonic()
+                            if dead_since is None:
+                                dead_since = now_m
+                            elif (now_m - dead_since) > 5.0:
+                                break
                         continue
             finally:
                 manager.unsubscribe_client(client_q)

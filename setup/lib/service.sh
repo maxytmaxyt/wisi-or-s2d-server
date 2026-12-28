@@ -36,6 +36,7 @@ setup_systemd_service() {
 Description=WISI OR S2D DVB-over-IP 24/7 Web Control Center
 After=network-online.target NetworkManager.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -48,6 +49,10 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=always
 RestartSec=5
+WatchdogSec=90
+TimeoutStopSec=15
+OOMScoreAdjust=-500
+LimitNOFILE=4096
 StandardOutput=journal
 StandardError=journal
 

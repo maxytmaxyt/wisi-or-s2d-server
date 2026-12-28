@@ -38,6 +38,7 @@ async def _asgi_request(
     target: str,
     body: bytes = b"",
     headers: list[tuple[bytes, bytes]] | None = None,
+    scheme: str = "http",
 ) -> tuple[int, dict[str, str], bytes]:
     path, _, qs = target.partition("?")
     sent = False
@@ -69,13 +70,13 @@ async def _asgi_request(
         "asgi": {"version": "3.0"},
         "http_version": "1.1",
         "method": method.upper(),
-        "scheme": "http",
+        "scheme": scheme,
         "path": path,
         "raw_path": path.encode("ascii"),
         "query_string": qs.encode("ascii"),
         "headers": headers or [],
         "client": ("127.0.0.1", 12345),
-        "server": ("127.0.0.1", 8888),
+        "server": ("127.0.0.1", 8443 if scheme == "https" else 8888),
     }
     try:
         await app(scope, receive, send)
@@ -89,8 +90,9 @@ def _http_call(
     target: str,
     body: bytes = b"",
     headers: list[tuple[bytes, bytes]] | None = None,
+    scheme: str = "http",
 ) -> tuple[int, dict[str, str], bytes]:
-    return asyncio.run(_asgi_request(method, target, body=body, headers=headers))
+    return asyncio.run(_asgi_request(method, target, body=body, headers=headers, scheme=scheme))
 
 
 class _FakeTcpSocket:
@@ -1716,6 +1718,173 @@ class RoadmapFeatureTests(unittest.TestCase):
                 os.environ.pop("WISI_UI_PASSWORD", None)
             else:
                 os.environ["WISI_UI_PASSWORD"] = orig_pw
+
+    def test_remote_https_security_rate_limit_headers_external_san_and_resilience(self) -> None:
+        from wisi_s2d.web import certs
+        from wisi_s2d.web.app import sd_notify
+        from wisi_s2d.web.auth import login_limiter
+        from wisi_s2d.web.pages import render_page
+        from wisi_s2d.web.settings_mgr import normalize_external_host
+        from wisi_s2d.web.stream_engine import StreamEngine
+
+        orig_pw = os.environ.get("WISI_UI_PASSWORD")
+        orig_ext_env = os.environ.get("WISI_EXTERNAL_HOST")
+        orig_notify = os.environ.get("NOTIFY_SOCKET")
+        orig_ext_setting = manager.settings_mgr.settings.external_host
+        try:
+            login_limiter.reset()
+
+            # 1) Security headers (HTTP & HTTPS HSTS)
+            st_http, hdrs_http, _ = _http_call("GET", "/api/health")
+            self.assertEqual(st_http, 200)
+            self.assertEqual(hdrs_http.get("x-content-type-options"), "nosniff")
+            self.assertEqual(hdrs_http.get("x-frame-options"), "SAMEORIGIN")
+            self.assertEqual(hdrs_http.get("referrer-policy"), "same-origin")
+            self.assertIn("camera=()", hdrs_http.get("permissions-policy", ""))
+            self.assertNotIn("strict-transport-security", hdrs_http)
+
+            st_https, hdrs_https, _ = _http_call("GET", "/api/health", scheme="https")
+            self.assertEqual(st_https, 200)
+            self.assertIn("max-age=", hdrs_https.get("strict-transport-security", ""))
+
+            # 2) /api/health hides internals when auth enabled and caller unauthenticated
+            os.environ["WISI_UI_PASSWORD"] = "StrongPass99!"
+            st_h, _, raw_h = _http_call("GET", "/api/health")
+            self.assertEqual(st_h, 200)
+            self.assertEqual(json.loads(raw_h.decode()), {"ok": True})
+
+            # 3) Login cookie Secure flag on HTTPS
+            st_ok, hdrs_ok, _ = _http_call(
+                "POST",
+                "/api/auth/login",
+                body=json.dumps({"password": "StrongPass99!"}).encode(),
+                headers=[(b"content-type", b"application/json")],
+                scheme="https",
+            )
+            self.assertEqual(st_ok, 200)
+            self.assertIn("secure", hdrs_ok.get("set-cookie", "").lower())
+
+            # 4) Login brute-force rate limiting (429 + Retry-After)
+            login_limiter.reset()
+            for _ in range(7):
+                st_bad, _, _ = _http_call(
+                    "POST",
+                    "/api/auth/login",
+                    body=json.dumps({"password": "wrong"}).encode(),
+                    headers=[(b"content-type", b"application/json")],
+                )
+                self.assertEqual(st_bad, 401)
+            st_lock, hdrs_lock, _ = _http_call(
+                "POST",
+                "/api/auth/login",
+                body=json.dumps({"password": "wrong"}).encode(),
+                headers=[(b"content-type", b"application/json")],
+            )
+            self.assertEqual(st_lock, 429)
+            self.assertTrue(int(hdrs_lock.get("retry-after", "0")) > 0)
+
+            # 5) Xtream Codes shares rate limiter (429 + Retry-After)
+            st_xp, hdrs_xp, _ = _http_call("GET", "/player_api.php?username=wisi&password=wrong")
+            self.assertEqual(st_xp, 429)
+            self.assertTrue(int(hdrs_xp.get("retry-after", "0")) > 0)
+            st_gm, hdrs_gm, _ = _http_call("GET", "/get.php?username=wisi&password=wrong")
+            self.assertEqual(st_gm, 429)
+            self.assertTrue(int(hdrs_gm.get("retry-after", "0")) > 0)
+            login_limiter.reset()
+            os.environ.pop("WISI_UI_PASSWORD", None)
+
+            # 6) external_host normalization, redaction & TLS SAN cert regeneration
+            self.assertEqual(
+                normalize_external_host("HTTPS://Debian.Test.MyFRITZ.net:8443/path"),
+                "debian.test.myfritz.net",
+            )
+            with tempfile.TemporaryDirectory() as tmp:
+                cert_dir = Path(tmp)
+                with (
+                    patch.object(certs, "DEFAULT_CERT_DIR", cert_dir),
+                    patch("wisi_s2d.web.api_admin.get_cert_info", lambda: certs.get_cert_info(cert_dir)),
+                    patch(
+                        "wisi_s2d.web.api_admin.ensure_server_cert",
+                        lambda **kw: certs.ensure_server_cert(cert_dir=cert_dir, **kw),
+                    ),
+                    patch.object(manager.settings_mgr, "save"),
+                ):
+                    st_reg, _, raw_reg = _http_call(
+                        "POST",
+                        "/api/https/regenerate",
+                        body=json.dumps({"external_host": "https://debian.test.myfritz.net:8443/"}).encode(),
+                        headers=[(b"content-type", b"application/json")],
+                    )
+                    self.assertEqual(st_reg, 200)
+                    reg_data = json.loads(raw_reg.decode())
+                    self.assertEqual(reg_data["external_host"], "debian.test.myfritz.net")
+                    self.assertIn("debian.test.myfritz.net", reg_data["dns_names"])
+                    self.assertEqual(manager.settings_mgr.get_redacted()["external_host"], "***CONFIGURED***")
+
+                    # Subsequent 0-arg get_cert_info() still reports SAN from leaf cert
+                    info_again = certs.get_cert_info(cert_dir)
+                    self.assertIn("debian.test.myfritz.net", info_again["dns_names"])
+
+            # 7) QR accepts both url= and data=, rejects >512 chars
+            self.assertEqual(_http_call("GET", "/api/qr?data=https://example.com/test.m3u")[0], 200)
+            self.assertEqual(_http_call("GET", "/api/qr?url=https://example.com/test.m3u")[0], 200)
+            self.assertEqual(_http_call("GET", f"/api/qr?url={'a' * 513}")[0], 400)
+
+            # 8) StreamEngine._run_stream_worker wakes subscribers with EOF b"" on unexpected exit
+            class DummyMgr:
+                tcp_sock = object()
+                lock = threading.RLock()
+
+                class scheduler:
+                    @staticmethod
+                    def write_chunk(_c: bytes) -> None:
+                        pass
+
+            eng = StreamEngine(DummyMgr())  # type: ignore[arg-type]
+            cli_q = eng.subscribe_client()
+            svc = ServiceEntry(pat_index=0, prog_idx=101, service_id=101, name="Test")
+            with patch("wisi_s2d.web.stream_engine.stream", side_effect=RuntimeError("boom")):
+                eng._run_stream_worker(svc)
+            self.assertEqual(cli_q.get_nowait(), b"")
+            self.assertFalse(eng.stream_stats["is_streaming"])
+
+            # 9) sd_notify sends UDP datagram to NOTIFY_SOCKET and no-ops when unset
+            os.environ.pop("NOTIFY_SOCKET", None)
+            self.assertFalse(sd_notify("WATCHDOG=1"))
+            with tempfile.TemporaryDirectory() as tmp:
+                sock_path = str(Path(tmp) / "notify.sock")
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as srv_sock:
+                    srv_sock.bind(sock_path)
+                    srv_sock.settimeout(2.0)
+                    os.environ["NOTIFY_SOCKET"] = sock_path
+                    self.assertTrue(sd_notify("WATCHDOG=1"))
+                    self.assertEqual(srv_sock.recv(64), b"WATCHDOG=1")
+
+            # 10) System UI security card & systemd hardening files
+            html_sys = render_page("system")
+            self.assertIn("secAuthBadge", html_sys)
+            self.assertIn("sysExternalHost", html_sys)
+            self.assertIn("sys_security.js", html_sys)
+
+            for svc_rel in ("setup/lib/service.sh", "scripts/wisi-server.service"):
+                txt_svc = (ROOT / svc_rel).read_text(encoding="utf-8")
+                self.assertIn("StartLimitIntervalSec=0", txt_svc)
+                self.assertIn("WatchdogSec=90", txt_svc)
+        finally:
+            login_limiter.reset()
+            manager.settings_mgr.settings.external_host = orig_ext_setting
+            if orig_pw is None:
+                os.environ.pop("WISI_UI_PASSWORD", None)
+            else:
+                os.environ["WISI_UI_PASSWORD"] = orig_pw
+            if orig_ext_env is None:
+                os.environ.pop("WISI_EXTERNAL_HOST", None)
+            else:
+                os.environ["WISI_EXTERNAL_HOST"] = orig_ext_env
+            if orig_notify is None:
+                os.environ.pop("NOTIFY_SOCKET", None)
+            else:
+                os.environ["NOTIFY_SOCKET"] = orig_notify
 
 
 if __name__ == "__main__":

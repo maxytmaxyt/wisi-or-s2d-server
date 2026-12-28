@@ -20,14 +20,17 @@ function updateIptvUrls() {
   if (!m3uInput && !epgInput && !xtreamInput) return;
 
   const origin = location.origin;
+  const apiTok = window._wisiApiToken || '';
   const { params, mode } = buildIptvM3uQuery();
+  if (apiTok) params.set('token', apiTok);
   const ext = mode === 'hls' ? 'm3u8' : 'm3u';
   const qs = params.toString();
   const rel = `/playlist.${ext}${qs ? '?' + qs : ''}`;
   const full = origin + rel;
+  const epgQs = apiTok ? `?token=${encodeURIComponent(apiTok)}` : '';
 
   if (m3uInput) m3uInput.value = full;
-  if (epgInput) epgInput.value = `${origin}/xmltv.xml`;
+  if (epgInput) epgInput.value = `${origin}/xmltv.xml${epgQs}`;
   if (xtreamInput) xtreamInput.value = origin;
   if (dlLink) {
     const dlParams = new URLSearchParams(params);
@@ -39,7 +42,7 @@ function updateIptvUrls() {
   const qrBox = document.getElementById('iptvQrBox');
   const qrImg = document.getElementById('iptvQrImg');
   if (qrBox && qrImg && !qrBox.classList.contains('is-hidden')) {
-    qrImg.src = `/api/qr?data=${encodeURIComponent(full)}`;
+    qrImg.src = `/api/qr?url=${encodeURIComponent(full)}`;
   }
 }
 
@@ -51,7 +54,9 @@ function copyIptvField(id, label) {
 
 function copyIptvEpgGz() {
   if (typeof window.copyIptvUrl === 'function') {
-    window.copyIptvUrl('/xmltv.xml.gz', 'Gzip-EPG-URL kopiert');
+    const apiTok = window._wisiApiToken || '';
+    const qs = apiTok ? `?token=${encodeURIComponent(apiTok)}` : '';
+    window.copyIptvUrl(`/xmltv.xml.gz${qs}`, 'Gzip-EPG-URL kopiert');
   }
 }
 
@@ -62,7 +67,7 @@ function toggleIptvQr() {
   if (!qrBox || !qrImg || !m3uInput) return;
   const willShow = qrBox.classList.contains('is-hidden');
   qrBox.classList.toggle('is-hidden', !willShow);
-  if (willShow) qrImg.src = `/api/qr?data=${encodeURIComponent(m3uInput.value)}`;
+  if (willShow) qrImg.src = `/api/qr?url=${encodeURIComponent(m3uInput.value)}`;
 }
 
 document.addEventListener('DOMContentLoaded', () => {

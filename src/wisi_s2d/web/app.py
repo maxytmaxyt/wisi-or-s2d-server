@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+import socket
 import threading
 import time
 from types import FrameType
@@ -40,6 +42,7 @@ from .api_admin import (
     api_clip_page,
     api_diagnostics_zip,
     api_epg_detail,
+    api_health,
     api_hls_live_playlist,
     api_hls_live_segment,
     api_hls_recording_playlist,
@@ -216,6 +219,7 @@ routes = [
     Route("/api/power/suspend", endpoint=api_power_suspend, methods=["POST"]),
     Route("/api/power/resumed", endpoint=api_power_resumed, methods=["POST"]),
     Route("/api/power/install-system", endpoint=api_power_install_system, methods=["POST"]),
+    Route("/api/health", endpoint=api_health, methods=["GET", "HEAD"]),
     Route("/api/auth/status", endpoint=api_auth_status, methods=["GET"]),
     Route("/api/auth/login", endpoint=api_auth_login, methods=["POST"]),
     Route("/api/auth/logout", endpoint=api_auth_logout, methods=["POST"]),
@@ -271,14 +275,49 @@ middleware = [
 _shutdown_event = threading.Event()
 
 
+def sd_notify(state: str) -> bool:
+    """Sendet systemd-Notifications (z. B. READY=1 / WATCHDOG=1) ohne Zusatzpaket."""
+    addr = os.environ.get("NOTIFY_SOCKET", "")
+    if not addr:
+        return False
+    target = ("\0" + addr[1:]) if addr.startswith("@") else addr
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.connect(target)
+            sock.sendall(state.encode("utf-8"))
+        return True
+    except OSError:
+        return False
+
+
+async def _systemd_watchdog_loop() -> None:
+    if not os.environ.get("NOTIFY_SOCKET"):
+        return
+    sd_notify("READY=1")
+    while not _shutdown_event.is_set():
+        sd_notify("WATCHDOG=1")
+        try:
+            await asyncio.sleep(20.0)
+        except asyncio.CancelledError:
+            break
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_app: Starlette):
     """Trennt beim Beenden des Servers sauber alle Streams und die Dongle-Verbindung."""
     _shutdown_event.clear()
+    wd_task: asyncio.Task[None] | None = None
+    if os.environ.get("NOTIFY_SOCKET"):
+        wd_task = asyncio.create_task(_systemd_watchdog_loop())
     try:
         yield
     finally:
         _shutdown_event.set()
+        sd_notify("STOPPING=1")
+        if wd_task is not None:
+            wd_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await wd_task
         log.info("Server wird beendet – trenne Dongle-Verbindung …")
         await asyncio.to_thread(manager.stop_satip)
         await asyncio.to_thread(manager.stop_dongle_proxy)
@@ -290,25 +329,45 @@ app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
 
 
 def _auto_connect_worker() -> None:
-    """Sucht beim Serverstart automatisch nach dem Dongle und verbindet sich."""
+    """Dauerhafte Auto-Connect-/Self-Healing-Schleife mit begrenztem Backoff."""
     from ..cli import discovery
 
     if _shutdown_event.wait(1.0):
         return
-    for attempt in range(12):
-        if _shutdown_event.is_set() or manager.is_connected():
-            return
-        try:
-            devices = discovery.discover_dongles(current_ip=manager.ip)
-            if devices and not _shutdown_event.is_set():
-                found_ip = str(devices[0]["ip"])
-                ok, msg = manager.connect(found_ip)
+    backoff = 5.0
+    while not _shutdown_event.is_set():
+        if manager.is_connected() or manager._manual_disconnect:
+            backoff = 5.0
+            if _shutdown_event.wait(10.0):
+                return
+            continue
+        connected = False
+        if manager.ip:
+            try:
+                ok, msg = manager.connect(manager.ip)
                 if ok:
-                    log.info("Auto-Connect erfolgreich (%s): %s", found_ip, msg)
-                    return
-        except Exception as exc:
-            log.debug("Auto-Connect Versuch %d fehlgeschlagen: %s", attempt + 1, exc)
-        if _shutdown_event.wait(5.0):
+                    log.info("Auto-Connect erfolgreich (%s): %s", manager.ip, msg)
+                    connected = True
+            except Exception as exc:
+                log.debug("Auto-Connect Direktversuch fehlgeschlagen: %s", exc)
+        if not connected and not _shutdown_event.is_set():
+            try:
+                devices = discovery.discover_dongles(current_ip=manager.ip)
+                if devices and not _shutdown_event.is_set():
+                    found_ip = str(devices[0]["ip"])
+                    ok, msg = manager.connect(found_ip)
+                    if ok:
+                        log.info("Auto-Connect über Discovery erfolgreich (%s): %s", found_ip, msg)
+                        connected = True
+            except Exception as exc:
+                log.debug("Auto-Connect Discovery fehlgeschlagen: %s", exc)
+        if connected:
+            backoff = 5.0
+            wait_s = 10.0
+        else:
+            wait_s = backoff
+            backoff = min(30.0, backoff + 5.0)
+        if _shutdown_event.wait(wait_s):
             return
 
 
@@ -325,11 +384,9 @@ def run_ui(
     https_enabled: bool = True,
 ) -> None:
     """Startet den Webserver und öffnet optional die Benutzeroberfläche im Browser."""
-    import os
-    import socket
     import uvicorn
 
-    from .certs import ensure_server_cert
+    from .certs import ensure_server_cert, normalize_san_hosts
 
     if password:
         os.environ["WISI_UI_PASSWORD"] = password
@@ -352,8 +409,9 @@ def run_ui(
             test_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             test_sock.bind((host, https_port))
             test_sock.close()
-            extra = [host] if host not in ("0.0.0.0", "") else None
-            cert_bundle = ensure_server_cert(extra_hosts=extra)
+            ext_host = manager.settings_mgr.settings.external_host
+            extra = normalize_san_hosts([host if host not in ("0.0.0.0", "") else "", ext_host])
+            cert_bundle = ensure_server_cert(extra_hosts=extra or None)
             manager.https_enabled = True
             manager.https_port = https_port
         except Exception as exc:
@@ -392,38 +450,66 @@ def run_ui(
                 pass
         threading.Thread(target=_open, daemon=True).start()
 
+    https_lock = threading.Lock()
+    active_https: dict[str, uvicorn.Server | None] = {"server": None}
+
+    def _reload_https_listener() -> bool:
+        with https_lock:
+            srv = active_https["server"]
+            if srv is None:
+                return False
+            srv.should_exit = True
+            return True
+
     class _GracefulServer(uvicorn.Server):
         """Stoppt laufende Streams sofort bei SIGTERM/SIGINT, damit Uvicorn nicht hängt."""
 
         def handle_exit(self, sig: int, frame: FrameType | None) -> None:
             if not self.should_exit:
                 _shutdown_event.set()
-                if https_server is not None:
-                    https_server.should_exit = True
+                with https_lock:
+                    srv = active_https["server"]
+                    if srv is not None:
+                        srv.should_exit = True
                 threading.Thread(target=manager.stop_stream, daemon=True).start()
             super().handle_exit(sig, frame)
 
-    https_server: uvicorn.Server | None = None
     if cert_bundle is not None:
-        ssl_cfg = uvicorn.Config(
-            app,
-            host=host,
-            port=https_port,
-            ssl_keyfile=str(cert_bundle.server_key_path),
-            ssl_certfile=str(cert_bundle.server_cert_path),
-            log_level="warning",
-            timeout_graceful_shutdown=3,
-        )
-        https_server = uvicorn.Server(ssl_cfg)
+        manager._https_reload_cb = _reload_https_listener
 
         def _serve_https() -> None:
-            try:
-                assert https_server is not None
-                https_server.run()
-            except (SystemExit, OSError) as exc:
-                log.warning("HTTPS-Listener beendet (%s)", exc)
-                manager.https_enabled = False
-                manager.https_port = 0
+            while not _shutdown_event.is_set():
+                try:
+                    ext_host = manager.settings_mgr.settings.external_host
+                    extra = normalize_san_hosts([host if host not in ("0.0.0.0", "") else "", ext_host])
+                    bundle = ensure_server_cert(extra_hosts=extra or None)
+                    ssl_cfg = uvicorn.Config(
+                        app,
+                        host=host,
+                        port=https_port,
+                        ssl_keyfile=str(bundle.server_key_path),
+                        ssl_certfile=str(bundle.server_cert_path),
+                        log_level="warning",
+                        timeout_graceful_shutdown=3,
+                    )
+                    srv = uvicorn.Server(ssl_cfg)
+                    with https_lock:
+                        active_https["server"] = srv
+                    manager.https_enabled = True
+                    manager.https_port = https_port
+                    srv.run()
+                    if _shutdown_event.is_set():
+                        break
+                    log.info("HTTPS-Listener (:%d) lädt Zertifikat neu …", https_port)
+                except (SystemExit, OSError, Exception) as exc:
+                    if _shutdown_event.is_set():
+                        break
+                    log.warning("HTTPS-Listener (:%d) Fehler (%s) – Neustart in 3 s", https_port, exc)
+                    manager.https_enabled = False
+                    if _shutdown_event.wait(3.0):
+                        break
+            with https_lock:
+                active_https["server"] = None
 
         threading.Thread(target=_serve_https, name="wisi-https", daemon=True).start()
 

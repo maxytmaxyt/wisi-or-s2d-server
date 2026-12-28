@@ -56,11 +56,41 @@ def _safe_hostname() -> str:
     return clean or "wisi-tv"
 
 
+def normalize_san_hosts(raw: str | list[str] | None) -> list[str]:
+    """Normalisiert Hostnamen/IPs (entfernt Schema, Pfad, Port und Duplikate)."""
+    if raw is None:
+        return []
+    tokens: list[str] = []
+    items = [raw] if isinstance(raw, str) else list(raw)
+    for entry in items:
+        text = str(entry or "")
+        for part in text.replace(";", ",").replace("\n", ",").split(","):
+            for tok in part.split():
+                v = tok.strip().lower()
+                if not v:
+                    continue
+                if "://" in v:
+                    v = v.split("://", 1)[1]
+                v = v.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].strip()
+                if v.startswith("[") and "]" in v:
+                    v = v[1 : v.index("]")]
+                elif v.count(":") == 1:
+                    host_part, port_part = v.rsplit(":", 1)
+                    if port_part.isdigit():
+                        v = host_part
+                v = v.rstrip(".")
+                if v and v not in tokens:
+                    tokens.append(v)
+    return tokens
+
+
 def collect_local_san_targets(extra_hosts: list[str] | None = None) -> tuple[list[str], list[str]]:
-    """Sammelt lokale DNS-Namen (.local) und IPv4-Adressen für das Server-Zertifikat."""
+    """Sammelt lokale DNS-Namen (.local), IPv4-Adressen und optionale externe Hosts (z. B. MyFRITZ!)."""
     host_short = _safe_hostname()
     dns_candidates = ["localhost", f"{host_short}.local", DEFAULT_MDNS_HOST, host_short]
     ip_candidates = ["127.0.0.1", *_get_local_ipv4_addresses()]
+    env_extra = normalize_san_hosts(os.environ.get("WISI_EXTERNAL_HOST", ""))
+    norm_extra = normalize_san_hosts(extra_hosts)
 
     dns_set: list[str] = []
     ip_set: list[str] = []
@@ -81,7 +111,7 @@ def collect_local_san_targets(extra_hosts: list[str] | None = None) -> tuple[lis
         _add_host(item)
     for item in dns_candidates:
         _add_host(item)
-    for item in extra_hosts or []:
+    for item in [*env_extra, *norm_extra]:
         _add_host(item)
 
     return dns_set, ip_set
@@ -259,6 +289,13 @@ def ensure_server_cert(
         server_cert_path.write_bytes(leaf_cert.public_bytes(serialization.Encoding.PEM))
         log.info("Lokales Server-Zertifikat erstellt (%s, %d IPs)", ", ".join(dns_names), len(ip_addresses))
 
+    try:
+        san_val = leaf_cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        out_dns = [d.lower() for d in san_val.get_values_for_type(x509.DNSName)]
+        out_ips = [str(ip) for ip in san_val.get_values_for_type(x509.IPAddress)]
+    except Exception:
+        out_dns, out_ips = dns_names, ip_addresses
+
     fp_bytes = ca_cert.fingerprint(hashes.SHA256())
     fp_hex = ":".join(f"{b:02X}" for b in fp_bytes)
     return CertBundleInfo(
@@ -267,8 +304,8 @@ def ensure_server_cert(
         ca_key_path=ca_key_path,
         server_cert_path=server_cert_path,
         server_key_path=server_key_path,
-        dns_names=dns_names,
-        ip_addresses=ip_addresses,
+        dns_names=out_dns,
+        ip_addresses=out_ips,
         ca_fingerprint_sha256=fp_hex,
         expires_at=leaf_cert.not_valid_after_utc.strftime("%Y-%m-%d"),
     )

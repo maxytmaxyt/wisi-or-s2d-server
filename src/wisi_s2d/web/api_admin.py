@@ -11,19 +11,30 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .auth import (
     COOKIE_NAME,
+    _has_valid_api_token,
     check_credentials,
+    get_client_ip,
     is_auth_enabled,
+    login_limiter,
     render_login_page,
     sign_session_cookie,
     sign_stream_token,
+    verify_session_cookie,
 )
-from .certs import ensure_server_cert, get_ca_der_bytes, get_ca_pem_bytes, get_cert_info
+from .certs import (
+    ensure_server_cert,
+    get_ca_der_bytes,
+    get_ca_pem_bytes,
+    get_cert_info,
+    normalize_san_hosts,
+)
 from .diagnostics import build_diagnostics_zip
 from .pwa import (
     render_aasa_json,
@@ -386,10 +397,33 @@ async def api_auth_status(request: Request) -> JSONResponse:
     return JSONResponse({"success": True, "auth_enabled": is_auth_enabled(manager.settings_mgr)})
 
 
+async def api_health(request: Request) -> JSONResponse:
+    """Minimaler Liveness-Endpunkt (keine internen Details ohne Anmeldung)."""
+    if is_auth_enabled(manager.settings_mgr):
+        cookie = request.cookies.get(COOKIE_NAME, "")
+        if not (verify_session_cookie(cookie) or _has_valid_api_token(request, manager.settings_mgr)):
+            return JSONResponse({"ok": True})
+    return JSONResponse({
+        "ok": True,
+        "uptime_sec": round(max(0.0, time.time() - manager.started_at), 1),
+        "https": manager.https_enabled,
+        "connected": manager.is_connected(),
+    })
+
+
 async def api_auth_login(request: Request) -> Response:
     ctype = request.headers.get("content-type", "")
-    password = ""
     is_json = "application/json" in ctype
+    client_ip = get_client_ip(request)
+    wait = login_limiter.retry_after(client_ip)
+    if wait > 0:
+        msg = f"Zu viele Fehlversuche. Bitte in {wait} Sekunden erneut versuchen."
+        hdrs = {"Retry-After": str(wait)}
+        if is_json:
+            return JSONResponse({"success": False, "message": msg}, status_code=429, headers=hdrs)
+        return HTMLResponse(render_login_page(msg), status_code=429, headers=hdrs)
+
+    password = ""
     if is_json:
         try:
             body = await request.json()
@@ -401,16 +435,31 @@ async def api_auth_login(request: Request) -> Response:
         password = str(form.get("password", ""))
 
     if not check_credentials(password, manager.settings_mgr):
+        lock_wait = login_limiter.record_failure(client_ip)
+        if lock_wait > 0:
+            msg = f"Zu viele Fehlversuche. Bitte in {lock_wait} Sekunden erneut versuchen."
+            hdrs = {"Retry-After": str(lock_wait)}
+            if is_json:
+                return JSONResponse({"success": False, "message": msg}, status_code=429, headers=hdrs)
+            return HTMLResponse(render_login_page(msg), status_code=429, headers=hdrs)
         if is_json:
             return JSONResponse({"success": False, "message": "Falsches Passwort"}, status_code=401)
         return HTMLResponse(render_login_page("Falsches Passwort"), status_code=401)
 
+    login_limiter.record_success(client_ip)
     cookie_val = sign_session_cookie()
     if is_json:
         resp: Response = JSONResponse({"success": True})
     else:
         resp = RedirectResponse(url="/", status_code=303)
-    resp.set_cookie(COOKIE_NAME, cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie(
+        COOKIE_NAME,
+        cookie_val,
+        httponly=True,
+        samesite="lax",
+        secure=(request.url.scheme == "https"),
+        max_age=86400 * 7,
+    )
     return resp
 
 
@@ -427,11 +476,14 @@ async def api_auth_stream_token(request: Request) -> JSONResponse:
 
 
 async def api_qr_svg(request: Request) -> Response:
-    """Erzeugt einen Offline-QR-Code als SVG für Sender-Handover (/clip/{prog_idx})."""
-    target = request.query_params.get("url", "").strip()
+    """Erzeugt einen Offline-QR-Code als SVG für Sender-Handover (/clip/{prog_idx}) oder IPTV-Links."""
+    qp = request.query_params
+    target = (qp.get("url") or qp.get("data") or "").strip()
+    if len(target) > 512:
+        return Response("QR-Payload zu lang (max. 512 Zeichen)", status_code=400)
     if not target:
         base = str(request.base_url).rstrip("/")
-        prog_idx = request.query_params.get("prog_idx", "").strip()
+        prog_idx = qp.get("prog_idx", "").strip()
         target = f"{base}/clip/{prog_idx}" if prog_idx else f"{base}/clip"
     svg = await asyncio.to_thread(render_qr_svg, target, 220)
     return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-cache"})
@@ -482,15 +534,39 @@ async def api_ca_crt(request: Request) -> Response:
 
 async def api_https_status(request: Request) -> JSONResponse:
     info = await asyncio.to_thread(get_cert_info)
-    return JSONResponse({"success": True, "https": manager.get_https_status(), **info})
+    return JSONResponse({
+        "success": True,
+        "https": manager.get_https_status(),
+        "external_host": manager.settings_mgr.settings.external_host,
+        "auth_enabled": is_auth_enabled(manager.settings_mgr),
+        **info,
+    })
 
 
 async def api_https_regenerate(request: Request) -> JSONResponse:
-    host = request.url.hostname
-    extra = [host] if host else None
-    await asyncio.to_thread(ensure_server_cert, extra_hosts=extra, force=True)
+    ctype = request.headers.get("content-type", "").lower()
+    raw_body = await request.body()
+    if raw_body and ("application/json" in ctype or raw_body.strip().startswith(b"{")):
+        try:
+            body = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            body = {}
+        if isinstance(body, dict) and "external_host" in body:
+            manager.settings_mgr.update({"external_host": body["external_host"]})
+    ext_host = manager.settings_mgr.settings.external_host
+    extra = normalize_san_hosts([request.url.hostname or "", ext_host])
+    await asyncio.to_thread(ensure_server_cert, extra_hosts=extra or None, force=True)
+    reloaded = await asyncio.to_thread(manager.reload_https)
     info = await asyncio.to_thread(get_cert_info)
-    return JSONResponse({"success": True, "message": "TLS-Zertifikat für lokale IPs neu erzeugt", "https": manager.get_https_status(), **info})
+    msg = "TLS-Zertifikat erneuert" + (" & live neu geladen" if reloaded else "")
+    return JSONResponse({
+        "success": True,
+        "message": msg,
+        "reloaded": reloaded,
+        "external_host": ext_host,
+        "https": manager.get_https_status(),
+        **info,
+    })
 
 
 async def api_mobileconfig(request: Request) -> Response:

@@ -57,6 +57,33 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(expected, stored_hash)
 
 
+def normalize_external_host(raw: Any) -> str:
+    """Bereinigt externe Hostnamen (z. B. https://debian.xxxx.myfritz.net:8443/ -> debian.xxxx.myfritz.net)."""
+    if raw is None:
+        return ""
+    tokens: list[str] = []
+    items = [str(raw)] if not isinstance(raw, list) else [str(x) for x in raw]
+    for entry in items:
+        for part in entry.replace(";", ",").replace("\n", ",").split(","):
+            for tok in part.split():
+                v = tok.strip().lower()
+                if not v:
+                    continue
+                if "://" in v:
+                    v = v.split("://", 1)[1]
+                v = v.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].strip()
+                if v.startswith("[") and "]" in v:
+                    v = v[1 : v.index("]")]
+                elif v.count(":") == 1:
+                    host_part, port_part = v.rsplit(":", 1)
+                    if port_part.isdigit():
+                        v = host_part
+                v = v.rstrip(".")
+                if v and v not in tokens:
+                    tokens.append(v)
+    return ", ".join(tokens)
+
+
 @dataclass
 class ServerSettings:
     """Persistente Laufzeit-, Prioritäts-, NAS-, Benachrichtigungs- und Sicherheitskonfiguration."""
@@ -69,6 +96,7 @@ class ServerSettings:
     satip_enabled: bool = True
     ui_password_hash: str = ""
     api_token: str = ""
+    external_host: str = ""
     nas_export_dir: str = ""
     recording_dir: str = ""
     nas_auto_export: bool = False
@@ -100,6 +128,7 @@ class ServerSettings:
             "satip_enabled": self.satip_enabled,
             "auth_enabled": auth_active,
             "api_token": self.api_token if auth_active else "",
+            "external_host": self.external_host,
             "nas_export_dir": self.nas_export_dir,
             "recording_dir": self.recording_dir,
             "nas_auto_export": self.nas_auto_export,
@@ -125,6 +154,8 @@ class ServerSettings:
         """Liefert eine anonymisierte Konfigurationskopie für Diagnosepakete."""
         data = self.to_public_dict()
         data["api_token"] = "***REDACTED***" if data.get("api_token") else ""
+        if data.get("external_host"):
+            data["external_host"] = "***CONFIGURED***"
         if data.get("notify_webhook_url"):
             data["notify_webhook_url"] = "***CONFIGURED***"
         if data.get("notify_telegram_chat_id"):
@@ -157,6 +188,7 @@ class SettingsManager:
                         satip_enabled=bool(raw.get("satip_enabled", True)),
                         ui_password_hash=str(raw.get("ui_password_hash", "")),
                         api_token=str(raw.get("api_token", "")),
+                        external_host=normalize_external_host(raw.get("external_host", "")),
                         nas_export_dir=str(raw.get("nas_export_dir", "")),
                         recording_dir=str(raw.get("recording_dir", "")),
                         nas_auto_export=bool(raw.get("nas_auto_export", False)),
@@ -203,6 +235,8 @@ class SettingsManager:
                 self.settings.min_free_gb = max(0.3, float(patch["min_free_gb"]))
             if "satip_enabled" in patch:
                 self.settings.satip_enabled = bool(patch["satip_enabled"])
+            if "external_host" in patch:
+                self.settings.external_host = normalize_external_host(patch["external_host"])
             if "nas_export_dir" in patch:
                 self.settings.nas_export_dir = str(patch["nas_export_dir"] or "").strip()
             if "recording_dir" in patch:
